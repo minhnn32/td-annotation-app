@@ -1,17 +1,15 @@
-import { app, BrowserWindow, Menu, session } from 'electron';
+import { app, BrowserWindow, dialog, Menu, screen, session } from 'electron';
 import { join } from 'node:path';
 import { Library } from '../core/library';
 import { Store } from '../core/store';
 import { registerAppIpc } from './appIpc';
 import { registerResultsIpc } from './resultsIpc';
 import { registerSiteIpc } from './siteIpc';
-
-// userData also holds the browser profile and the website sessions
-if (process.env.TDA_DATA_DIR) app.setPath('userData', process.env.TDA_DATA_DIR);
+import { keepPlace } from './windowPlace';
 
 function createWindow(library: Library): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1280, height: 800, useContentSize: true, minWidth: 900, minHeight: 600,
+    width: 1280, height: 800, useContentSize: true, minWidth: 900, minHeight: 600, show: false,
     title: 'TD Annotation', backgroundColor: '#f7f7f5',
     webPreferences: { preload: join(__dirname, '../preload/app.js'), contextIsolation: true, sandbox: true,
       nodeIntegration: false,
@@ -25,14 +23,30 @@ function createWindow(library: Library): BrowserWindow {
   registerSiteIpc(win, library);
   registerResultsIpc(win, library);
   void win.loadFile(join(__dirname, '../renderer/index.html'));
+  keepPlace(win, join(app.getPath('userData'), 'window.json'), screen.getAllDisplays().map((d) => d.workArea));
   return win;
 }
 
-// two running apps would overwrite each other's answers
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  void app.whenReady().then(() => {
+/** Without a window nobody could end the app, and the next start would find it running. */
+function failed(e: unknown): void {
+  dialog.showErrorBox('TD Annotation could not start', `${e instanceof Error ? e.message : String(e)}\n\n`
+    + 'Your saved answers were not deleted. Restart the computer and try again. If this message comes back, send it to '
+    + 'the person who gave you the app.');
+  app.exit(1);
+}
+
+function start(): void {
+  // userData also holds the browser profile and the website sessions
+  if (process.env.TDA_DATA_DIR) app.setPath('userData', process.env.TDA_DATA_DIR);
+  // two running apps would overwrite each other's answers
+  if (!app.requestSingleInstanceLock()) return app.quit();
+  app.on('window-all-closed', () => app.quit());
+  // no website may learn who the annotator is from a certificate of this computer
+  app.on('select-client-certificate', (event, _contents, _url, _certificates, choose) => {
+    event.preventDefault();
+    choose();
+  });
+  app.whenReady().then(() => {
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, allow) => allow(false));
     const win = createWindow(new Library(new Store(app.getPath('userData'))));
@@ -40,6 +54,11 @@ if (!app.requestSingleInstanceLock()) {
       if (win.isMinimized()) win.restore();
       win.focus();
     });
-  });
-  app.on('window-all-closed', () => app.quit());
+  }).catch(failed);
+}
+
+try {
+  start();
+} catch (e) {
+  failed(e);
 }
