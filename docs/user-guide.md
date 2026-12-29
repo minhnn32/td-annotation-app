@@ -26,8 +26,11 @@ To start the app again, double-click `TD Annotation.exe` again. There is no inst
 
 1. Click **Import folder** (all diagrams in a folder and its subfolders) or **Import files**.
 2. Check each row. Nothing is saved yet.
-3. Type the **Address** of each website, for example `http://localhost:3000`.
+3. Type the **Address** of each website, for example `https://www.example.com`.
    You type it once for each website.
+   **Use the address your browser shows after the page has opened**, with `https://` and `www.` if they are there.
+   Many websites send you from `http://example.com` to `https://www.example.com`: then the second one is right.
+   Leave out the name of the page, such as `/index.html`.
 4. Tick the rows you want. Click **Import**.
 
 ![The import preview](images/1-import.png)
@@ -35,6 +38,15 @@ To start the app again, double-click `TD Annotation.exe` again. There is no inst
 - A file that is not a diagram is shown in red. It does not stop the others.
 - A diagram you already have is not added again.
 - Two different diagrams cannot have the same name. Change the name in the row.
+
+**If the address is not right:** on **My graphs**, click **Edit** next to the website and correct it.
+The app also notices it when a page opens at another address. It then shows this above the website:
+
+> This website answers at https://www.example.com, but its address here is http://example.com. **[Use https://www.example.com]**
+
+Look at the new address. If it is the same website, click **Use …**. Your answers, recorded paths, starting states and login stay.
+Until you do this, the app is "not sure" about a replay or a recording that ends on the right page.
+If the app says that the address belongs to another website in your list, tell the person who gave you the graphs.
 
 ## 3. My graphs
 
@@ -67,8 +79,8 @@ It counts only after you click **Confirm** (or **Confirm all**).
 
 ### What each answer means
 
-The full rules are in the [rubric](../src/renderer/rubric.md). In the app, click **Help** to read it.
-(The rubric links in this guide work when you read it in the project's repository.)
+The full rules are in the rubric. **To read it, click Help in the app.**
+(The links to the [rubric](../src/renderer/rubric.md) in this guide work only in the project's repository.)
 
 **Source exists? / Destination exists?**
 
@@ -117,13 +129,15 @@ If you cannot find it, leave it empty.
 4. The app shows **✓ Destination reached** when you arrive.
 5. If a step has no clear name (for example an icon), type a name a user understands, such as `Cart`.
 6. Click **Save path**.
+7. **If you deleted a step (✕), replay your path.** The app no longer knows whether it works. Click **Replay** next to **Your path**.
 
 ![Recording a path](images/4-record.png)
 
 - Use only actions on the page. Back, Reload or typing an address are not part of a path. The app warns you.
 - The app does not save the text you type into fields. It never reads passwords.
 - You can change your path later: **Edit names**, **Record again**, **Delete**.
-- The path of the diagram is never changed. "Action(s) correct?" stays **No**.
+- The path of the diagram is never changed.
+- **Saving a path does not answer the question.** If the path in the diagram is wrong, choose **No** at "Action(s) correct?" yourself.
 
 ## 6. Replay a path
 
@@ -138,7 +152,9 @@ Click **Replay** next to a path. The app does the steps and shows each element.
 | … **check yourself** what the steps did | You were on the destination before step 1, so the app cannot tell if the steps work. Do the steps yourself. |
 | Already reached at step … the later steps may be unneeded | Look whether the later steps are needed. |
 | … fill in … yourself | The app does not type text. Fill in the field, then do the other steps. |
-| A step is not found, or the page is another one | Try it yourself before you answer "No". The website may need a starting state. |
+| The page is …, but **at another address** | The app is not sure. The right page opened, but the website has another address than in the app. Click **Use …** above the website (see section 2), then replay again. |
+| All steps were done, but the page is …, not … | First compare the website's address, the part before the page name, with the one in **My graphs**. If only that is different, correct it (see section 2) and replay again. If the page itself is another one, try it yourself before you answer "No". |
+| A step is not found | Try it yourself before you answer "No". The website may need a starting state. |
 
 ## 7. Starting states
 
@@ -171,9 +187,13 @@ Some transitions need a prepared website, for example two items in the cart.
 - Your recorded paths. For each step: its name, the **names and texts of the clicked element as read from the page**,
   how to find it again, and the page address.
 
+- For each path: whether the recording reached the destination, and whether you used Back, Reload or typed an address.
+
 The texts from the page can contain data, for example your user name in a button.
 The app removes many secrets from page addresses, but not all of them. **Look at the file before you share it**
-if the website showed private data.
+if the website showed private data: open it with Notepad. Each value is on its own line. Search (Ctrl+F) for your user name.
+
+If a graph cannot be exported, the app names it and saves the others.
 
 **Not in the file:** passwords, typed text, cookies and logins, example pages, starting states.
 
@@ -191,6 +211,9 @@ One person does this. Everyone sends their results file to that person.
 - Graphs are matched by their content, not by the file name.
 - People are matched by name. That is why each person needs one unique name.
 - The app warns when one name comes from two computers, or two names come from one computer.
+  **One person who used two computers also gets this warning.** Then nothing is wrong.
+- In the scores file, the **warning** column repeats a warning on every line of that annotator. This includes the lines about
+  agreement with other people, also when those numbers are right. Read the warning, then decide.
 - Your own graphs are not changed.
 
 ## 10. Keyboard shortcuts
@@ -218,13 +241,22 @@ C:\Users\<your Windows user name>\AppData\Roaming\TD Annotation
 To open it, press **Windows key + R**, type `%APPDATA%\TD Annotation` and press Enter.
 
 - **Back up:** close the app. Copy the whole folder to a safe place.
-- **Restore:** close the app. Put the copy back with the same name.
+- **Restore:** close the app. First **rename** the folder that is there now, for example to `TD Annotation old`.
+  Then put the copy in its place, with the name `TD Annotation`. Do not copy it into the existing folder: that mixes old and new files.
 - The folder contains your **website logins**. Do not give it to other people. To share results, use **Export results**.
 - **New version of the app:** extract it to a new folder. It uses the same data. You can delete the old app folder.
+  **Do not go back to an older version afterwards.** It may not be able to open your data.
 - Deleting the app folder does **not** delete your data.
-- (Advanced) To keep the data somewhere else, set the environment variable `TDA_DATA_DIR` to a folder.
+- (Advanced) To keep the data somewhere else, set the environment variable `TDA_DATA_DIR` to the **full path** of a folder,
+  for example `D:\annotation-data`. With a path that is not full, such as `annotation-data`, the app shows an error and does not start.
 
-If the app says that some saved files are damaged, check your latest answers.
+**Messages about saved files** (at the top of the window; **✕** closes them):
+
+| Message | What to do |
+|---|---|
+| Some saved files are damaged | The app used the backup copy where there was one. Check your latest answers. Import the diagram again only if its graph is missing from the list. Check your websites with **Edit**. |
+| The saved file of "…" could not be read | Another program is using it. Nothing is lost. Close other programs and restart the app. Do not import the graph again. |
+| … was made by a newer version of the app | Use the newer version. This version does not open or change the file. |
 
 ## 12. Known limits
 
@@ -237,7 +269,10 @@ If the app says that some saved files are damaged, check your latest answers.
 - **Sign-in pages that wait:** if a sign-in page waits more than about half a second before it sends you back,
   a replay can stop there. Log in first, then replay again.
 - Some websites forget the login when you close the app. Log in again.
-- A recorded step whose text is only a number (such as a cart count) is not found when the number changes.
+- A recorded step whose text is only a number (such as a cart count) is found when 2 becomes 3.
+  It may not be found when the number disappears, for example when the cart is empty.
+- **Websites that ask for a password in a browser window** (basic authentication), and websites with a **self-signed certificate**,
+  cannot be used.
 - On a page that changes slowly without loading, a replay may click too early.
 - During a replay, do not move the mouse over the website. It can close a menu.
 - The app is in English.

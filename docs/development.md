@@ -31,12 +31,39 @@ npm start
 ## Tests
 
 - Tests never contact real websites. `tests/site/server.ts` is a small shop with a login and a cart.
+- A test's data folder (`tda-e2e-…` in the temporary folder) is deleted when it passes and kept when it fails.
 - On Linux each Playwright worker starts its own virtual display. Use at most 4 workers on the shared server.
 - `TDA_DATA_DIR` moves the data folder; it works in the released app too.
   `TDA_TEST_DIALOG_PATHS` and `TDA_TEST_CONFIRM` answer the system dialogs in tests, and only when the app is not packaged.
 - `tests/package-check.mjs` checks: the zip's contents, the switched-off fuses, that My graphs opens, that a copy in
   another folder finds the same data, and that the test variables are ignored. Playwright cannot start a packaged app,
   so it connects over the remote debugging port.
+
+## First try on Windows
+
+Not done yet. Go through this once with the zip from `dist/`:
+
+- [ ] Start through SmartScreen (**More info**, **Run anyway**). The window opens maximised.
+- [ ] 100% and 150% scaling, and a second screen: the website stays in its column, clicks of a replay hit; close on the second
+      screen, unplug it, start again.
+- [ ] Import a folder with Japanese in its path.
+- [ ] A login is kept after a restart.
+- [ ] Every Ctrl shortcut, in the app and in the website; Japanese input; copy and paste.
+- [ ] Record, save and replay a path with a menu and with Enter in a field.
+- [ ] The question before a risky click, and **Cancel**.
+- [ ] Close right after typing a note; end the app in Task Manager; restart Windows: the answers are there.
+- [ ] Start twice: one window.
+- [ ] Export to OneDrive, and over a file that is open in another program.
+- [ ] Both CSV files in Excel, with Japanese.
+- [ ] A second unzipped copy shows the same data.
+- [ ] Work for an hour and watch the memory in Task Manager.
+
+## Data files
+
+`settings.json`, `sites.json` and `graphs/<fingerprint>.json`, each with a `.bak` of the version before, are written by
+`src/core/store.ts`. Each has a `version`, now 1; without one it is read as 1. **Raise it when an older app could not read the new
+format**: a version leaves files with a higher number alone. Each graph also keeps its website's name and address, from which a
+lost `sites.json` is made again. `window.json` is only the place of the window.
 
 ## Structure
 
