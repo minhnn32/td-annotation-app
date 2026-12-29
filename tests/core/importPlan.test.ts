@@ -56,13 +56,36 @@ describe('planImport', () => {
 
   it('finds the same content already in the list', () => {
     const rows = plan([file('other-name.json')], [graph({ name: 'shop', fingerprint: fingerprint(one) })]);
-    expect(rows[0]).toMatchObject({ result: 'already_in_list', selected: false, name: 'other-name' });
+    expect(rows[0]).toMatchObject({ result: 'already_in_list', selected: false, name: 'shop' });
     expect(rows[0].message).toBe('already in my list as "shop"');
   });
 
   it('offers to restore a hidden graph', () => {
     const rows = plan([file('shop.json')], [graph({ fingerprint: fingerprint(one), hidden: true })]);
     expect(rows[0]).toMatchObject({ result: 'restore_hidden', selected: true });
+  });
+
+  it.each([
+    [false, 'already_in_list'], [true, 'restore_hidden'],
+  ])('shows the stored graph, not the new file name (hidden: %s)', (hidden, result) => {
+    const sites = [site({ name: 'wagtail', baseUrl: 'http://w' }), site({ id: 's2', name: 'other', baseUrl: 'http://o' })];
+    const graphs = [graph({ fingerprint: fingerprint(one), name: 'mine', siteId: 's1', hidden })];
+    expect(plan([file('other-run.json')], graphs, sites)[0])
+      .toMatchObject({ result, name: 'mine', siteName: 'wagtail', baseUrl: 'http://w' });
+  });
+
+  it('shows the earlier file of the import for a copy of it', () => {
+    const sites = [site({ name: 'wagtail', baseUrl: 'http://w' })];
+    const rows = plan([file('wagtail-a.json'), file('copy.json')], [], sites);
+    expect(rows[1]).toMatchObject({ name: 'wagtail-a', siteName: 'wagtail', baseUrl: 'http://w' });
+  });
+
+  it('turns a file that cannot be processed into an invalid row and goes on', () => {
+    const deep = '['.repeat(100_000) + ']'.repeat(100_000);
+    const text = JSON.stringify([transition('/a', '/b', { deep: 0 })]).replace('"deep":0', `"deep":${deep}`);
+    const rows = plan([{ relPath: 'deep.json', text }, file('good.json')]);
+    expect(rows.map((r) => [r.name, r.result, r.selected])).toEqual([['deep', 'invalid', false], ['good', 'new', true]]);
+    expect(rows[0].message).toMatch(/^not a diagram: it could not be processed/);
   });
 
   it('restores a hidden graph only once', () => {

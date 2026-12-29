@@ -56,6 +56,22 @@ describe('Store', () => {
     expect(load().graphs[0].name).toBe('three');
   });
 
+  it('survives a crash in the middle of a save', () => {
+    new Store(dir).saveGraph(g({ name: 'one' }));
+    write('graphs/aa.json.tmp', '{"finger');
+    expect(load()).toMatchObject({ graphs: [{ name: 'one' }], damaged: [] });
+    new Store(dir).saveGraph(g({ name: 'two' }));
+    expect(load()).toMatchObject({ graphs: [{ name: 'two' }], damaged: [] });
+  });
+
+  it('reports and skips a graph file not named after its fingerprint', () => {
+    new Store(dir).saveGraph(g({ name: 'one' }));
+    write('graphs/aa - Copy.json', read('graphs/aa.json'));
+    const state = load();
+    expect(state.graphs.map((x) => x.fingerprint)).toEqual(['aa']);
+    expect(state.damaged).toEqual(['graphs/aa - Copy.json']);
+  });
+
   it('loads the previous version of a damaged file, and reports it', () => {
     const store = new Store(dir);
     store.saveGraph(g({ name: 'one' }));

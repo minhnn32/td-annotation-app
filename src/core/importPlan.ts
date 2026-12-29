@@ -32,41 +32,55 @@ export function planImport(files: ImportFile[], sites: Site[], graphs: Graph[]):
   const names = new Set(graphs.map((g) => g.name));
   // a suggested name must not be the name of another file of this import either
   const reserved = new Set([...names, ...wanted.map((f) => fileName(f.relPath))]);
-  const seen = new Map<string, string>();   // fingerprint -> first file with that content
+  const seen = new Map<string, ImportRow>();   // fingerprint -> row of the first file with that content
 
   return wanted.map((file): ImportRow => {
     const name = fileName(file.relPath);
     const invalid = (message: string): ImportRow => ({ relPath: file.relPath, name, siteName: '', baseUrl: '',
       count: 0, result: 'invalid', message, selected: false, fingerprint: '', transitions: [] });
     if (file.text === null) return invalid(file.readError ?? 'the file could not be read');
-    const parsed = parseDiagram(file.text);
-    if (!parsed.ok) return invalid(`not a diagram: ${parsed.error}`);
+    let transitions: Transition[];
+    let print: string;
+    try {
+      const parsed = parseDiagram(file.text);
+      if (!parsed.ok) return invalid(`not a diagram: ${parsed.error}`);
+      transitions = parsed.transitions;
+      print = fingerprint(transitions);
+    } catch (e) {
+      // e.g. a value nested too deeply to hash: that file fails, not the import
+      return invalid(`not a diagram: it could not be processed (${e instanceof Error ? e.message : e})`);
+    }
 
-    const { transitions } = parsed;
-    const print = fingerprint(transitions);
     const site = siteOf(name, sites);
     const row: ImportRow = { relPath: file.relPath, name, siteName: site?.name ?? name, baseUrl: site?.baseUrl ?? '',
       count: transitions.length, result: 'new', message: 'new', selected: true, fingerprint: print, transitions };
 
     const same = inList.get(print);
     const earlier = seen.get(print);
-    seen.set(print, earlier ?? file.relPath);
-    if (same?.hidden) {
-      if (earlier === undefined) {
-        return { ...row, result: 'restore_hidden', message: 'removed from my list before: import to restore it' };
-      }
-    } else if (same) {
+    if (same) {
+      // the same content as a stored graph: show that graph, whatever this file is called
+      const stored = sites.find((x) => x.id === same.siteId);
+      Object.assign(row, { name: same.name }, stored && { siteName: stored.name, baseUrl: stored.baseUrl });
+    } else if (earlier) {
+      Object.assign(row, { name: earlier.name, siteName: earlier.siteName, baseUrl: earlier.baseUrl });
+    }
+    if (!earlier) seen.set(print, row);
+
+    if (same && !same.hidden) {
       return { ...row, result: 'already_in_list', selected: false, message: `already in my list as "${same.name}"` };
     }
-    if (earlier !== undefined) {
-      return { ...row, result: 'already_in_list', selected: false, message: `same content as ${earlier}` };
+    if (earlier) {
+      return { ...row, result: 'already_in_list', selected: false, message: `same content as ${earlier.relPath}` };
+    }
+    if (same) {
+      return Object.assign(row, { result: 'restore_hidden', message: 'removed from my list before: import to restore it' });
     }
     if (names.has(name)) {
       const free = freeName(name, reserved);
       names.add(free);
       reserved.add(free);
-      return { ...row, name: free, result: 'name_clash', selected: false,
-        message: `same name as "${name}", different content: suggested name "${free}"` };
+      return Object.assign(row, { name: free, result: 'name_clash', selected: false,
+        message: `same name as "${name}", different content: suggested name "${free}"` });
     }
     names.add(name);
     return row;

@@ -39,11 +39,15 @@ function pathMatches(pattern: string, value: string): boolean {
   return query === undefined || (valueQuery !== undefined && partMatches(query, valueQuery));
 }
 
+/** A "#/..." or "#!..." hash names a screen of its own, except the bare root route. */
+const isRoute = (hash: string): boolean => /^[/!]/.test(hash) && !/^!?\/?$/.test(hash);
+
 export function matches(pattern: string, url: string): boolean {
   const [before, hash] = split(decode(pattern), '#');
   const [valueBefore, valueHash] = split(decode(location(url)), '#');
   if (!pathMatches(before, valueBefore)) return false;
-  return hash === undefined || (valueHash !== undefined && pathMatches(hash, valueHash));
+  if (hash === undefined) return !isRoute(valueHash ?? '');
+  return valueHash !== undefined && pathMatches(hash, valueHash);
 }
 
 /** The address to open for a screen; null for a pattern without a remembered example. */

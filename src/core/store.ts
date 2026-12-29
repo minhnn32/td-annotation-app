@@ -56,7 +56,8 @@ export class Store {
     // a .bak counts too, in case its main file is gone
     const names = new Set(files.map((f) => f.replace(/\.bak$/, '')).filter((f) => f.endsWith('.json')));
     const graphs = [...names].sort()
-      .map((f) => read<Graph>(`graphs/${f}`, isGraph))
+      // a copy under another name would show the same graph twice, and saving would not update it
+      .map((f) => read<Graph>(`graphs/${f}`, (v) => isGraph(v) && `${(v as Graph).fingerprint}.json` === f))
       .filter((g) => g !== undefined)
       .sort((a, b) => a.importedAt.localeCompare(b.importedAt));
 
