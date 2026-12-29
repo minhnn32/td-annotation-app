@@ -248,7 +248,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   };
 
   show(h('div', { className: 'annotate' }, left, divider(left, area.cover),
-    h('div', { className: 'site' }, siteBar.element, siteBar.login, area.element, recorder.element)));
+    h('div', { className: 'site' }, siteBar.element, siteBar.login, siteBar.unchecked, area.element, recorder.element)));
   window.addEventListener('keydown', onKey);
   window.addEventListener('beforeunload', saveBeforeClosing);
   const ended = [browser.onState(onState), browser.onShortcut(run)];

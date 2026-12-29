@@ -10,6 +10,8 @@ export interface TestSite {
   url: string;
   /** Requested paths, in order. */
   requests: string[];
+  /** More pages, by path: the HTML of the body. */
+  pages: Record<string, string>;
   /** Lets every /slow.html that is waiting be answered. */
   releaseSlow(): void;
   close(): Promise<void>;
@@ -68,6 +70,7 @@ async function form(req: IncomingMessage): Promise<URLSearchParams> {
 
 export async function startSite(port = 0): Promise<TestSite> {
   const requests: string[] = [];
+  const pages: Record<string, string> = {};
   let slow: (() => void)[] = [];
 
   const answer = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -93,6 +96,7 @@ export async function startSite(port = 0): Promise<TestSite> {
       return void go('/deleted.html');
     }
 
+    if (pages[url.pathname]) return html('Test page', pages[url.pathname]);
     switch (url.pathname) {
       case '/': return void res.writeHead(200, { 'content-type': 'text/html' }).end(LOGIN);
       case '/inventory.html': return html('Products', `<ul>${Object.entries(ITEMS).map(([id, name]) =>
@@ -157,6 +161,7 @@ export async function startSite(port = 0): Promise<TestSite> {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
+    pages,
     releaseSlow,
     close: () => new Promise((resolve) => {
       releaseSlow();

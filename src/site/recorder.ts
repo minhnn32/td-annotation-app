@@ -1,65 +1,95 @@
 // Turns what the annotator does on the page into steps. Listens on the window before the page does, because the
 // page may stop events, or replace the element as soon as it is clicked.
 import type { StepKind } from '../core/types';
-import type { SiteStep } from '../shared/api';
+import type { SiteProblem, SiteStep } from '../shared/api';
 import { describe, isField, type Description } from './describe';
+import { boxOf, focused, isConnected, matches, pathOf, underPointer } from './dom';
 import { riskyName } from './guard';
+import { keyTargetOf, targetOf, type Target } from './target';
 
 export interface Reports {
   step(step: SiteStep): void;
   link(url: string): void;
   /** Waits for the annotator's answer. */
   allow(name: string): boolean;
-}
-
-const ROLES = ['button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'checkbox', 'radio', 'switch',
-  'treeitem', 'combobox', 'textbox', 'searchbox', 'slider', 'spinbutton'];
-const INTERACTIVE = ['a', 'button', 'input', 'summary', 'label', '[onclick]', ...ROLES.map((role) => `[role~="${role}"]`)].join(', ');
-
-interface Target { element: Element; interactive: boolean }
-
-/** The nearest element made to be used, else the innermost one; null for the empty page. */
-function targetOf(path: EventTarget[]): Target | null {
-  const elements = path.filter((e) => e instanceof Element).filter((e) => !e.matches('html, body'));
-  const found = elements.find((e) => isField(e) || e.matches(INTERACTIVE));
-  if (found) {
-    let element: Element = found;
-    // an editor consists of many elements that can be edited
-    while (isField(element) && element.parentElement && isField(element.parentElement)) element = element.parentElement;
-    // the label of a field stands for the field
-    if (element instanceof HTMLLabelElement && element.control && isField(element.control)) element = element.control;
-    return { element, interactive: true };
-  }
-  const element = elements.find((e) => !(e instanceof SVGElement));
-  return element ? { element, interactive: false } : null;
+  problem(problem: SiteProblem): void;
 }
 
 const linkIn = (path: EventTarget[]) => path.find((e) => e instanceof HTMLAnchorElement);
+/** The page without its parameters, which change while somebody types. */
+const place = (): string => location.href.replace(/\?[^#]*/g, '');
+
+/** The main process refuses a step without a selector, and tells the annotator that it is missing. */
+const UNKNOWN: Description = { role: '', name: '', visibleText: '', selector: '' };
+function describeSafely(e: Element): Description {
+  try {
+    return describe(e);
+  } catch {
+    return UNKNOWN;
+  }
+}
 
 /** Starts listening; returns what reports a hover over the element under the pointer. */
 export function startRecorder(report: Reports): () => void {
   /** What the pointer went down on, as it was then. */
-  let pressed: Target & { what: Description } | null = null;
-  /** The field in which Enter was pressed, until the form is sent. */
-  let enterIn: Description | null = null;
+  let pressed: Target & { what: Description; path: EventTarget[]; box: DOMRect } | null = null;
+  /** The field in which Enter was pressed, until the key is released. */
+  let enterIn: { what: Description; url: string; sent: boolean } | null = null;
   /** The control that the browser clicks too after a click on its label. */
   let byLabel: Element | null = null;
+  /** The element already used with the key that is down. */
+  let byKey: Element | null = null;
   /** The field being typed in, already reported. */
-  let typing: Element | null = null;
+  let typing: { element: Element; place: string } | null = null;
+  let lastClick: { selector: string; url: string } | null = null;
 
-  const send = (kind: StepKind, what: Description): void => report.step({ kind, ...what, url: location.href });
+  const send = (kind: StepKind, what: Description, field = false, url = location.href): void =>
+    report.step({ kind, ...what, field, url });
   const on = <K extends keyof WindowEventMap>(type: K, listener: (event: WindowEventMap[K]) => void): void =>
     window.addEventListener(type, (event) => { if (event.isTrusted) listener(event); }, true);
 
+  /** Asks about a risky element; false when the event was cancelled. */
+  const mayUse = (event: Event, target: Target): boolean => {
+    let yes = false;
+    try {
+      const name = riskyName(target);
+      yes = name === null || report.allow(name);
+    } catch {
+      report.problem('unchecked');
+    }
+    if (yes) return true;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return false;
+  };
+  const findTarget = (event: Event, find: () => Target | null): Target | null | 'cancelled' => {
+    try {
+      return find();
+    } catch {
+      report.problem('unchecked');
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return 'cancelled';
+    }
+  };
+
   on('pointerdown', (event) => {
-    [enterIn, byLabel, pressed] = [null, null, null];
-    const target = event.button === 0 ? targetOf(event.composedPath()) : null;
-    if (target) pressed = { ...target, what: describe(target.element) };
+    [enterIn, byLabel, byKey, pressed] = [null, null, null, null];
+    if (event.button !== 0) return;
+    const path = event.composedPath();
+    try {
+      const target = targetOf(path);
+      if (target) pressed = { ...target, what: describeSafely(target.element), path, box: boxOf(target.element) };
+    } catch {
+      // the click itself will be cancelled
+    }
   });
-  on('pointerup', () => {
+  const releasedOn = (down: typeof pressed, { clientX: x, clientY: y }: MouseEvent): boolean =>
+    down !== null && x >= down.box.left && x <= down.box.right && y >= down.box.top && y <= down.box.bottom;
+  on('pointerup', (event) => {
     // a list can close on this event, so that its option is never clicked
     setTimeout(() => {
-      if (pressed && !pressed.element.isConnected) send('click', pressed.what);
+      if (pressed && !isConnected(pressed.element) && releasedOn(pressed, event)) send('click', pressed.what, isField(pressed.element));
       pressed = null;
     });
   });
@@ -68,29 +98,34 @@ export function startRecorder(report: Reports): () => void {
     const path = event.composedPath();
     const down = pressed;
     pressed = null;
-    if (byLabel && path[0] === byLabel) {
+    const repeated = event.detail === 0 && byKey !== null && path.includes(byKey);
+    if (repeated || (byLabel && path[0] === byLabel)) {
       byLabel = null;
       return;
     }
     // for Enter in a field the browser clicks the button of the form
     const sending = enterIn !== null && event.detail === 0;
-    let target = targetOf(path);
+    const found = findTarget(event, () => targetOf(path));
+    if (found === 'cancelled') {
+      enterIn = null;
+      return;
+    }
+    let target = found;
     let what: Description | null = null;
     if (down && !sending) {
-      // a menu that opened when the pointer went down can be in the way, or have replaced the element
-      if (!target || !down.element.isConnected) target = down;
+      const selecting = getSelection()?.isCollapsed === false;
+      // something that opened when the pointer went down can be in the way, or have replaced the element
+      if (releasedOn(down, event) && (!target || !isConnected(down.element)
+        || (down.kind !== 'plain' && !selecting && target.element !== down.element && down.path.includes(target.element)))) target = down;
+      if (!target) return;
       if (target.element === down.element) what = down.what;
       // text was selected with the mouse
-      else if (!target.interactive) return;
-      if (!target.interactive && getSelection()?.isCollapsed === false) return;
+      else if (target.kind === 'plain') return;
+      if (target.kind === 'plain' && selecting) return;
     }
     if (!target) return;
-    what ??= describe(target.element);
 
-    const name = riskyName(target.element, what, target.interactive);
-    if (name !== null && !report.allow(name)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
+    if (!mayUse(event, target)) {
       enterIn = null;
       return;
     }
@@ -100,7 +135,10 @@ export function startRecorder(report: Reports): () => void {
     const label = path.find((e) => e instanceof HTMLLabelElement);
     if (label?.control && label.control !== path[0]) byLabel = label.control;
     typing = null;
-    send('click', what);
+    what ??= describeSafely(target.element);
+    const again = event.detail === 2 && lastClick?.selector === what.selector && lastClick.url === location.href;
+    lastClick = { selector: what.selector, url: location.href };
+    if (!again) send('click', what, isField(target.element));
   };
   on('click', clicked);
   // the middle button opens links too
@@ -108,28 +146,60 @@ export function startRecorder(report: Reports): () => void {
 
   on('focusin', () => { typing = null; });
   on('input', (event) => {
-    const target = targetOf(event.composedPath());
-    if (!target || !isField(target.element) || target.element === typing) return;
-    typing = target.element;
-    send('fill', describe(target.element));
+    const field = pathOf(event.composedPath()[0] as Element).filter(isField).at(-1);
+    if (!field || (typing?.element === field && typing.place === place())) return;
+    typing = { element: field, place: place() };
+    send('fill', describeSafely(field), true);
   });
 
   on('keydown', (event) => {
-    [enterIn, byLabel, pressed] = [null, null, null];
-    const field = event.composedPath()[0];
-    if (event.key !== 'Enter' || event.isComposing || event.repeat || !(field instanceof HTMLInputElement) || !isField(field)) return;
-    if (field.form) enterIn = describe(field);
-    // without a form only the page knows what Enter does; in an open list it chooses an option
-    else if (field.getAttribute('aria-expanded') !== 'true') send('submit', describe(field));
+    [enterIn, byLabel, byKey, pressed] = [null, null, null, null];
+    const e = event.composedPath()[0];
+    if (!['Enter', ' '].includes(event.key) || event.isComposing || event.repeat || !(e instanceof Element)) return;
+
+    const target = findTarget(event, () => keyTargetOf(e));
+    if (target === 'cancelled') return;
+    if (target) {
+      if (!mayUse(event, target)) return;
+      byKey = target.element;
+      typing = null;
+      send('click', describeSafely(target.element));
+      return;
+    }
+
+    const oneLine = e instanceof HTMLInputElement && isField(e);
+    if (event.key !== 'Enter' || (!oneLine && !(e instanceof HTMLTextAreaElement))) return;
+    const enter = { what: describeSafely(e), url: location.href, sent: false };
+    // in an open list it chooses an option
+    const choosing = e.getAttribute('aria-expanded') === 'true';
+    // without a form only the page knows what Enter does
+    if (oneLine && !e.form) {
+      if (!choosing) submitted(enter);
+      return;
+    }
+    if (oneLine) enterIn = enter;
+    // the page may send the form, or something else, by itself
+    setTimeout(() => { if (event.defaultPrevented && !choosing) submitted(enter); });
   });
+  const submitted = (enter: NonNullable<typeof enterIn>): void => {
+    if (enter.sent) return;
+    enter.sent = true;
+    typing = null;
+    send('submit', enter.what, true, enter.url);
+  };
   on('keyup', () => { enterIn = null; });
-  on('submit', () => {
-    if (enterIn) send('submit', enterIn);
-    enterIn = null;
+  on('submit', () => { if (enterIn) submitted(enterIn); });
+
+  // a click into a frame is only noticed because the frame gets the keyboard
+  on('blur', () => {
+    setTimeout(() => {
+      const e = underPointer();
+      if (e && matches(e, 'iframe, frame, object, embed') && pathOf(e).includes(focused()!)) report.problem('frame');
+    });
   });
 
   return () => {
-    const target = targetOf([...document.querySelectorAll(':hover')].reverse());
-    if (target) send('hover', describe(target.element));
+    const target = targetOf(pathOf(underPointer()));
+    if (target) send('hover', describeSafely(target.element));
   };
 }

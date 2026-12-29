@@ -2,7 +2,7 @@ import { STATUS_CODES } from 'node:http';
 import { join } from 'node:path';
 import { session, WebContentsView, type DownloadItem, type Event, type LoadURLOptions, type Session, type WebContents } from 'electron';
 import { isWebAddress } from '../core/patterns';
-import { SITE_GUARD, SITE_HOVER, SITE_LINK, SITE_STEP, type BrowserState } from '../shared/api';
+import { SITE_GUARD, SITE_HOVER, SITE_LINK, SITE_PROBLEM, SITE_STEP, type BrowserState } from '../shared/api';
 import { shortcutOf, type ShortcutId } from '../shared/shortcuts';
 
 const ABORTED = -3;
@@ -63,6 +63,8 @@ export interface SiteViewEvents {
   shortcut(id: ShortcutId): void;
   /** What the website's preload says was done on the page: not checked yet. */
   step(data: unknown): void;
+  /** The annotator clicked into a frame. */
+  intoFrame(): void;
   /** Another page is shown, by loading it or inside the page before it. */
   arrived(url: string, inPage: boolean): void;
   /** Asks the annotator before something with this name is clicked. */
@@ -80,6 +82,7 @@ export class SiteView {
   private opening: string | null = null;
   /** Whether the page shown is being left for another one, so that it can no longer be the page asked for. */
   private leaving = false;
+  private unchecked = false;
   private shown = '';
   private status: string | undefined;
   private error: { url: string; text: string; pageBefore: boolean } | undefined;
@@ -199,7 +202,17 @@ export class SiteView {
   private watch(): void {
     const wc = this.webContents;
     wc.ipc.on(SITE_LINK, (_event, url: unknown) => { if (isWebAddress(url)) this.aimAt(url); });
-    wc.ipc.on(SITE_STEP, (_event, data: unknown) => this.on.step(data));
+    wc.ipc.on(SITE_STEP, (_event, data: unknown) => {
+      this.unchecked = false;
+      this.report();
+      this.on.step(data);
+    });
+    wc.ipc.on(SITE_PROBLEM, (_event, problem: unknown) => {
+      if (problem === 'frame') this.on.intoFrame();
+      if (problem !== 'unchecked') return;
+      this.unchecked = true;
+      this.report();
+    });
     wc.ipc.on(SITE_GUARD, (event, name: unknown) => {
       // the page waits until the answer is set
       if (typeof name !== 'string' || name.length > 200) event.returnValue = false;
@@ -268,6 +281,7 @@ export class SiteView {
     this.check++;
     this.opening = url;
     this.refused = undefined;
+    this.unchecked = false;
     this.error = undefined;
     this.report();
   }
@@ -315,6 +329,7 @@ export class SiteView {
       loading: this.opening !== null || wc.isLoadingMainFrame(), waiting: this.opening !== null,
       ...(this.status && !this.error && this.opening === null && { status: this.status }),
       ...(this.error && { error: this.error.text }), pageBefore: this.error?.pageBefore ?? false,
+      unchecked: this.unchecked,
       loginRedirect: this.login === 'sent' && this.opening === null && !this.error,
       canGoBack: history.canGoBack(), canGoForward: history.canGoForward() });
   }

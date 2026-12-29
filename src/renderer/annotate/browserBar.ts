@@ -20,6 +20,7 @@ export function browserBar(site: Site, actions: BrowserBarActions) {
   const loading = h('span', { className: 'loading', role: 'status' });
   const status = h('span', { className: 'http-status', hidden: true, title: 'The answer of the website' });
   const login = h('p', { className: 'login-banner', role: 'alert', hidden: true });
+  const unchecked = h('p', { className: 'login-banner', role: 'alert', hidden: true });
   let url = '';
 
   const element = h('div', { className: 'browser-bar' },
@@ -38,6 +39,7 @@ export function browserBar(site: Site, actions: BrowserBarActions) {
   return {
     element,
     login,
+    unchecked,
     show(state: BrowserState): void {
       url = state.url;
       if (document.activeElement !== address) address.value = url;
@@ -52,6 +54,10 @@ export function browserBar(site: Site, actions: BrowserBarActions) {
         + 'Log in below, then open the page again before you answer.' : '';
       if (login.textContent !== warn) login.textContent = warn;
       login.hidden = !warn;
+      const cancelled = state.unchecked ? 'Your click was cancelled: the app could not check whether it deletes, buys or sends '
+        + 'something, or logs you out.' : '';
+      if (unchecked.textContent !== cancelled) unchecked.textContent = cancelled;
+      unchecked.hidden = !cancelled;
     },
   };
 }

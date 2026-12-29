@@ -2,7 +2,7 @@
 import { STEP_KINDS } from '../core/library';
 import { isWebAddress } from '../core/patterns';
 import type { StepKind } from '../core/types';
-import type { RecordedStep, RecordingState, RecordingWarning, SiteStep } from '../shared/api';
+import type { ByHand, RecordedStep, RecordingState, RecordingWarning, SiteStep } from '../shared/api';
 
 const MAX_STEPS = 200;
 const LONGEST = { role: 50, name: 200, visibleText: 200, selector: 1000, url: 4000 };
@@ -10,17 +10,20 @@ const LONGEST = { role: 50, name: 200, visibleText: 200, selector: 1000, url: 40
 /** Checks what came from the website; null when it is not a step. */
 export function toSiteStep(data: unknown): SiteStep | null {
   if (typeof data !== 'object' || data === null) return null;
-  const { kind, role, name, visibleText, selector, url } = data as Record<string, unknown>;
+  const { kind, role, name, visibleText, selector, url, field } = data as Record<string, unknown>;
   const texts = { role, name, visibleText, selector, url };
   for (const [key, max] of Object.entries(LONGEST)) {
     const text = texts[key as keyof typeof LONGEST];
     if (typeof text !== 'string' || text.length > max) return null;
   }
-  if (!STEP_KINDS.includes(kind as StepKind) || !selector || !isWebAddress(url)) return null;
-  return { kind, ...texts } as SiteStep;
+  if (!STEP_KINDS.includes(kind as StepKind) || !selector || !isWebAddress(url) || typeof field !== 'boolean') return null;
+  return { kind, ...texts, field } as SiteStep;
 }
 
-const PARAMETER = /([?&][^=&#]*=)([^&#]*)/g;
+/** Each part of an address after "?", "&" or "#". */
+const PART = /([?&#])([^?&#]*)/g;
+/** The address without its parameters, which change while somebody types. */
+const place = (url: string): string => url.replace(/\?[^#]*/g, '');
 
 export class Recording {
   private active = false;
@@ -34,7 +37,7 @@ export class Recording {
   /** The next page comes from the app's own bar, not from an action on the page. */
   private byHand = false;
   private nextId = 1;
-  /** Fields filled in on the page shown: step id by selector. */
+  /** Fields filled in since the last click, submit or change of page: step id by selector. */
   private filled = new Map<string, number>();
   /** The parameters of the address from before anything was typed; later ones can contain what was typed. */
   private harmless: Set<string> | null = null;
@@ -56,6 +59,7 @@ export class Recording {
   }
 
   arrived(url: string, inPage: boolean): void {
+    const same = inPage && place(url) === place(this.page);
     this.page = url;
     if (this.waiting) {
       this.waiting = false;
@@ -63,27 +67,29 @@ export class Recording {
       return this.report();
     }
     if (!this.active) return;
-    if (!inPage) this.filled.clear();
+    if (!same) this.filled.clear();
     this.reached = this.reaches(url) && this.steps.length > 0 && (this.reached || !this.byHand);
     this.byHand = false;
     this.report();
   }
 
   add(step: SiteStep): void {
-    if (!this.active || this.steps.length >= MAX_STEPS) return;
-    const { name, ...rest } = step;
+    if (!this.active) return;
+    if (this.steps.length >= MAX_STEPS) return this.warn('full');
+    const { field, ...rest } = step;
     const done = this.filled.get(step.selector);
-    const filled = this.steps.some(({ id }) => id === done);
+    const filled = field && ['fill', 'click'].includes(step.kind) && this.steps.some(({ id }) => id === done);
     if (step.kind === 'fill') {
-      // the click into the field belongs to filling it in
-      const last = this.steps.at(-1);
-      if (last?.kind === 'click' && last.selector === step.selector && last.url === this.clean(step.url)) this.steps.pop();
-      this.harmless ??= new Set([...step.url.matchAll(PARAMETER)].map(([all]) => all.slice(1)));
+      // the clicks into the field belong to filling it in
+      for (let last = this.steps.at(-1); last?.kind === 'click' && last.selector === step.selector; last = this.steps.at(-1)) this.steps.pop();
+      this.harmless ??= new Set([...step.url.matchAll(PART)].map(([, , part]) => part));
     }
-    if (!filled || (step.kind !== 'fill' && step.kind !== 'click')) {
+    // after another action the same selector can mean the field of the next form
+    if (step.kind === 'submit' || (step.kind === 'click' && !field)) this.filled.clear();
+    if (!filled) {
       const id = this.nextId++;
       if (step.kind === 'fill') this.filled.set(step.selector, id);
-      this.steps.push({ ...rest, url: this.clean(step.url), id, label: step.visibleText, suggestion: name });
+      this.steps.push({ ...rest, url: this.clean(step.url), id, label: step.visibleText });
     }
     // the news of the page can come before the step that led to it
     if (!this.byHand && this.page !== step.url && this.reaches(this.page)) this.reached = true;
@@ -100,13 +106,26 @@ export class Recording {
   warn(warning: RecordingWarning): void {
     if (!this.active) return;
     if (!this.warnings.includes(warning)) this.warnings.push(warning);
-    this.byHand = true;
     this.report();
   }
 
+  /** The annotator goes to another page in a way that is not an action on the page. */
+  byHandTo(way: ByHand): void {
+    if (!this.active) return;
+    this.byHand = true;
+    this.warn(way);
+  }
+
+  /** Without what may have been typed: every value that was not there before. */
   private clean(url: string): string {
     const { harmless } = this;
-    return harmless ? url.replace(PARAMETER, (all, key: string) => (harmless.has(all.slice(1)) ? all : key)) : url;
+    if (!harmless) return url;
+    return url.replace(PART, (all, mark: string, part: string) => {
+      if (harmless.has(part)) return all;
+      const key = /^[^/=][^=]*=/.exec(part)?.[0];
+      // "#top" and "#/orders" are places
+      return key ? mark + key : mark === '#' ? all : mark;
+    });
   }
 
   private report(): void {

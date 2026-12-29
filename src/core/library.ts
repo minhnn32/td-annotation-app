@@ -28,7 +28,7 @@ const PATCH: Record<string, (v: unknown) => boolean> = {
 };
 
 const isStep = (v: unknown): v is Step =>
-  isObject(v) && ['label', 'role', 'visibleText'].every((k) => isText(v[k])) && isName(v.selector) && isWebAddress(v.url)
+  isObject(v) && ['label', 'role', 'name', 'visibleText'].every((k) => isText(v[k])) && isName(v.selector) && isWebAddress(v.url)
   && STEP_KINDS.includes(v.kind as StepKind) && !needsName(v as unknown as Step);
 const isOneOf = (list: string[], v: unknown): boolean => v === undefined || (isText(v) && list.includes(v));
 const isStartState = (v: unknown): boolean =>
@@ -109,8 +109,8 @@ export class Library {
     }
     const { actions, reasons, note, correctedPath } = answer as unknown as TransitionAnswer;
     const saved: TransitionAnswer = { reasons: actions === 'no' ? [...new Set(reasons)] : [], note,
-      correctedPath: correctedPath.map(({ label, kind, role, selector, visibleText, url }) =>
-        ({ label, kind, role, selector, visibleText, url })), updatedAt: new Date().toISOString() };
+      correctedPath: correctedPath.map(({ label, kind, role, selector, name, visibleText, url }) =>
+        ({ label, kind, role, selector, name, visibleText, url })), updatedAt: new Date().toISOString() };
     if (actions) saved.actions = actions;
     return this.saveAnswer(graph, { answers: { ...graph.answers, [index as number]: saved } });
   }

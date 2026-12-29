@@ -63,7 +63,9 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
       step: (data) => {
         const step = toSiteStep(data);
         if (step) recording.add(step);
+        else recording.warn('lost');
       },
+      intoFrame: () => recording.warn('frame'),
       arrived: (url, inPage) => recording.arrived(url, inPage),
       allow: (name) => mayClick(win, name),
       gone: (url) => {
@@ -99,13 +101,13 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
       else use(id);
     },
     open: async (url) => {
-      if (isWebAddress(url)) recording.warn('address');
+      if (isWebAddress(url)) recording.byHandTo('address');
       await resetting;
       await view().open(url as string);
     },
-    back: () => { recording.warn('back'); view().back(); },
-    forward: () => { recording.warn('forward'); view().forward(); },
-    reload: () => { recording.warn('reload'); view().reload(); },
+    back: () => { recording.byHandTo('back'); view().back(); },
+    forward: () => { recording.byHandTo('forward'); view().forward(); },
+    reload: () => { recording.byHandTo('reload'); view().reload(); },
     showPageBefore: () => view().showPageBefore(),
     resetSite: async (siteId) => {
       const { id } = library.site(siteId);

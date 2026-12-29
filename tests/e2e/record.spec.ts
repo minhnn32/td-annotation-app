@@ -55,8 +55,8 @@ test('a path through the menu: reached, saved, still there after a restart, the 
   await expect(inBar(page, '● Record path')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Paths' })).toContainText('Wrong');
   await expect.poll(() => stored(dataDir)).toEqual([
-    { label: 'Open Menu', kind: 'click', role: 'button', selector: '#menu-button', visibleText: 'Open Menu', url: `${site.url}/inventory.html` },
-    { label: 'The red lamp', kind: 'click', role: 'link', selector: 'a[href="/item?id=1"]', visibleText: 'Red lamp',
+    { label: 'Open Menu', kind: 'click', role: 'button', selector: '#menu-button', name: 'Open Menu', visibleText: 'Open Menu', url: `${site.url}/inventory.html` },
+    { label: 'The red lamp', kind: 'click', role: 'link', selector: 'a[href="/item?id=1"]', name: 'Red lamp', visibleText: 'Red lamp',
       url: `${site.url}/inventory.html` }]);
   await quit(app);
 
@@ -137,7 +137,7 @@ test('names: hidden ones are only suggested, and a number needs a name', async (
   await expect(inBar(page, 'Save path')).toBeDisabled();
   await nameOf(page, 1).fill('Cart');
   await inBar(page, 'Save path').click();
-  await expect.poll(() => stored(dataDir)).toMatchObject([{ label: 'Cart', visibleText: '', role: 'button' }]);
+  await expect.poll(() => stored(dataDir)).toMatchObject([{ label: 'Cart', name: 'Cart, empty', visibleText: '', role: 'button' }]);
 
   // the badge
   await web.evaluate(() => { document.cookie = 'cart=1.2; path=/'; });
@@ -354,5 +354,152 @@ test('a page that changes its address while the next one loads', async ({ site }
   await left();
   site.releaseSlow();
   await expect(page.getByRole('alert').filter({ hasText: 'answered without a page' })).toBeVisible();
+  await quit(app);
+});
+
+/** Records on a page with this body; `opened` is what openAndRecord returns. */
+async function recordOn(site: TestSite, body: string, confirm?: 'yes' | 'no') {
+  site.pages['/page.html'] = body;
+  return openAndRecord(site, '/page.html', '/cart.html', confirm);
+}
+const center = async (web: Page, selector: string) => {
+  const box = (await web.locator(selector).boundingBox())!;
+  return [box.x + box.width / 2, box.y + box.height / 2] as const;
+};
+
+test('fields named like properties of the page hide nothing from the guard', async ({ site }) => {
+  const names = ['children', 'id', 'parentElement', 'parentNode', 'getAttribute', 'matches', 'closest', 'getRootNode', 'localName',
+    'getBoundingClientRect', 'querySelectorAll', 'isContentEditable', 'isConnected'];
+  const { app, page, web } = await recordOn(site, `<img name="querySelectorAll" alt=""><img name="createTreeWalker" alt="">
+    <form method="post" action="/delete" onsubmit="document.title = 'sent'; return false">${names.map((n) => `<input name="${n}" size="3">`).join('')}
+    <button type="button">Plain</button><button>Delete account</button></form>`, 'no');
+  // Playwright's own click is misled by such fields
+  const click = async (tag: string, n: number) => web.mouse.click(...await web.evaluate(([name, i]) => {
+    const { x, y, width, height } = document.getElementsByTagName(name as string)[i as number].getBoundingClientRect();
+    return [x + width / 2, y + height / 2] as const;
+  }, [tag, n]));
+  await click('button', 1);
+  await click('input', 1);
+  await web.keyboard.type('x');
+  await click('button', 2);
+  await click('button', 0);
+  await expect(steps(page)).toHaveCount(3);
+  expect(await shown(page)).toEqual(['Click: Plain', 'Fill in: ', 'Click: Open Menu']);
+  await expect(web).toHaveTitle('Test page');
+  await quit(app);
+});
+
+test('a click the guard cannot check is cancelled, and the annotator is told', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, '<button onclick="document.title = \'clicked\'">Go</button>', 'yes');
+  // the world of the preload
+  const inPreload = (code: string) => app.evaluate(({ webContents }, script) => webContents.getAllWebContents()
+    .find((c) => c.getURL().startsWith('http'))!.executeJavaScriptInIsolatedWorld(999, [{ code: script }]), code);
+  await inPreload('window.kept = getComputedStyle; window.getComputedStyle = () => { throw new Error("broken"); }; 0');
+  await web.getByRole('button', { name: 'Go' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Your click was cancelled' })).toBeVisible();
+  await expect(web).toHaveTitle('Test page');
+  await expect(steps(page)).toHaveCount(0);
+  await inPreload('window.getComputedStyle = window.kept; 0');
+  await web.getByRole('button', { name: 'Go' }).click();
+  await expect(web).toHaveTitle('clicked');
+  await expect(page.getByText('Your click was cancelled')).toBeHidden();
+  await expect(steps(page)).toHaveCount(1);
+  await quit(app);
+});
+
+test('Enter and Space that the page handles by itself', async ({ site }) => {
+  const body = `<form><label>City <input id="city"></label></form>
+    <div role="button" tabindex="0" id="more" onkeydown="document.title += '+'" onclick="document.title += '!'">More</div>
+    <div role="button" tabindex="0" onkeydown="document.title = 'deleted'">Delete account</div>
+    <script>document.getElementById('city').onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); history.pushState(null, '', '/found'); }
+    };</script>`;
+  const { app, page, web } = await recordOn(site, body, 'no');
+  await web.getByLabel('City').pressSequentially('Nomi');
+  await web.getByLabel('City').press('Enter');
+  await expect(web).toHaveURL(`${site.url}/found`);
+  await web.locator('#more').press('Enter');
+  await web.locator('#more').press(' ');
+  await web.getByRole('button', { name: 'Delete account' }).press('Enter');
+  await web.getByRole('button', { name: 'Delete account' }).press(' ');
+  // the browser's own click for a key is counted once
+  await web.getByRole('button', { name: 'Open Menu' }).press('Enter');
+  await expect(steps(page)).toHaveCount(5);
+  expect(await shown(page)).toEqual(['Fill in: City', 'Press Enter in: City', 'Click: More', 'Click: More', 'Click: Open Menu']);
+  await expect(web).toHaveTitle('Test page++');
+  await quit(app);
+});
+
+test('the same field on the next screen of the page is filled in again', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, `<div id="form"><label>First <input id="f"></label></div><button id="next">Next</button>
+    <script>document.getElementById('next').onclick = () => { document.querySelector('#form label').firstChild.data = 'Second ';
+      document.getElementById('f').value = ''; };</script>`);
+  await web.getByLabel('First').dblclick();
+  await web.getByLabel('First').pressSequentially('a');
+  await web.getByRole('button', { name: 'Next' }).click();
+  await web.getByLabel('Second').pressSequentially('b');
+  await web.getByRole('button', { name: 'Next' }).dblclick();
+  await expect(steps(page)).toHaveCount(4);
+  expect(await shown(page)).toEqual(['Fill in: First', 'Click: Next', 'Fill in: Second', 'Click: Next']);
+  await quit(app);
+});
+
+test('no click is lost silently: long addresses, something opening under the pointer, frames', async ({ site }) => {
+  const { app, page, web, dataDir } = await recordOn(site, `<a id="_r_1_" href="#${'x'.repeat(1500)}">Long</a>
+    <div id="box" style="position: relative; width: 200px; height: 60px"><button id="open">Options</button></div>
+    <iframe srcdoc="<button>Inside</button>" width="200" height="80"></iframe>
+    <script>document.getElementById('open').onpointerdown = () => {
+      const over = document.createElement('div'); over.style = 'position: absolute; inset: 0; background: #eee';
+      document.getElementById('box').append(over);
+    };</script>`);
+  await web.getByRole('link', { name: 'Long' }).click();
+  await expect(steps(page)).toHaveCount(1);
+  await web.mouse.click(...await center(web, '#open'));
+  await expect(steps(page)).toHaveCount(2);
+  expect(await shown(page)).toEqual(['Click: Long', 'Click: Options']);
+  await expect(bar(page).getByRole('alert')).toBeHidden();
+  await web.mouse.click(...await center(web, 'iframe'));
+  await expect(bar(page).getByRole('alert')).toContainText('a page of its own');
+  await inBar(page, 'Save path').click();
+  await expect.poll(() => stored(dataDir)).toHaveLength(2);
+  expect(stored(dataDir)[0].selector).not.toMatch(/xxx|_r_/);
+  await quit(app);
+});
+
+test('the guard looks around icons and at every name, and leaves plain text alone', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, `<div id="d"><i id="icon" style="display: inline-block; width: 20px; height: 20px"></i> Delete</div>
+    <button id="x" title="Log out">✕</button> <button id="jp" title="ログアウト">✕</button>
+    <div id="card" style="cursor: pointer"><span><b id="in">Buy</b></span> now</div>
+    <p id="text">Delete</p>
+    <script>for (const id of ['d', 'x', 'jp', 'card', 'text']) document.getElementById(id).addEventListener('click', () => { document.title += ' ' + id; });</script>`, 'no');
+  for (const selector of ['#icon', '#x', '#jp', '#in', '#text']) await web.locator(selector).click();
+  await expect(web).toHaveTitle('Test page text');
+  await expect(steps(page)).toHaveCount(1);
+  expect(await shown(page)).toEqual(['Click: Delete']);
+  await quit(app);
+});
+
+test('names, texts below the first screen and elements inside shadow roots', async ({ site }) => {
+  const { app, page, web, dataDir } = await recordOn(site, `<style>html, body { height: 100% } body { overflow-x: hidden }</style>
+    <button title="Settings">✕</button><x-list></x-list><div style="height: 2000px"></div><button>Far below</button>
+    <script>document.querySelector('x-list').attachShadow({ mode: 'open' }).innerHTML = '<div><div><span><button>B</button></span></div></div>'
+      + '<span><button>A</button></span>';</script>`);
+  await web.getByTitle('Settings').click();
+  await expect(inBar(page, 'Use "Settings"')).toBeVisible();
+  await inBar(page, 'Use "Settings"').click();
+  await web.getByRole('button', { name: 'A', exact: true }).click();
+  await web.getByRole('button', { name: 'B', exact: true }).hover();
+  await pressInSite(app, 'H', ['control']);
+  await expect(steps(page)).toHaveCount(3);
+  await web.getByRole('button', { name: 'Far below' }).click();
+  await expect(steps(page)).toHaveCount(4);
+  expect(await shown(page)).toEqual(['Click: Settings', 'Click: A', 'Hover: B', 'Click: Far below']);
+  await inBar(page, 'Save path').click();
+  await expect.poll(() => stored(dataDir)).toHaveLength(4);
+  expect(stored(dataDir)[0]).toMatchObject({ label: 'Settings', name: 'Settings', visibleText: '✕' });
+  expect(await web.evaluate((selectors) => selectors.map((selector) => {
+    const [host, inner] = selector.split(' >>> ');
+    return [...document.querySelector(host)!.shadowRoot!.querySelectorAll(inner)].map((e) => e.textContent);
+  }), stored(dataDir).slice(1, 3).map((s) => s.selector))).toEqual([['A'], ['B']]);
   await quit(app);
 });

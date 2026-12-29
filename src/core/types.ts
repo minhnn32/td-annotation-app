@@ -7,7 +7,7 @@ export interface Transition { role: string; origin: string; destination: string;
   provenance: string; paths: string[][]; evidence: string[]; cause: string; [extra: string]: unknown }
 export type StepKind = 'click' | 'hover' | 'fill' | 'submit';
 export interface Step { label: string; kind: StepKind; role: string; selector: string;
-  visibleText: string; url: string }          // url = page the step was done on; fill never carries the typed text
+  name: string; visibleText: string; url: string }          // url = page the step was done on; fill never carries the typed text
 export interface ScreenAnswer { exists?: ScreenExists; granularity?: Granularity; note: string }
 export interface TransitionAnswer { actions?: Ync; reasons: Reason[]; note: string; correctedPath: Step[]; updatedAt: string }
 export interface Site { id: string; name: string; baseUrl: string; examples: Record<string, string>;

@@ -45,18 +45,24 @@ export interface BrowserState {
   pageBefore: boolean;
   /** The website answered with a login page instead of the page that was asked for. */
   loginRedirect: boolean;
+  /** A click was cancelled because it could not be checked. */
+  unchecked: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
 }
 
 /** An action on the website, as its preload reports it: untrusted, and never with the text typed into a field. */
 export interface SiteStep extends Omit<Step, 'label'> {
-  /** The accessible name, which can be hidden from view. */
-  name: string }
-/** The label is the visible text, so it can be missing or useless; `suggestion` is a hidden name, to be confirmed. */
-export interface RecordedStep extends Step { id: number; suggestion: string }
+  /** Whether it is about a field, so that a click only goes before typing. */
+  field: boolean }
+/** A click could not be checked by the guard and was cancelled, or went into a frame, which is not recorded. */
+export type SiteProblem = 'unchecked' | 'frame';
+/** The label is the visible text, so it can be missing or useless until the annotator gives a name. */
+export interface RecordedStep extends Step { id: number }
 /** Ways to another page that are not actions on the page. */
-export type RecordingWarning = 'address' | 'back' | 'forward' | 'reload';
+export type ByHand = 'address' | 'back' | 'forward' | 'reload';
+/** Also: an action that could not be recorded, or that came after the last step there is room for. */
+export type RecordingWarning = ByHand | 'lost' | 'full' | 'frame';
 export interface RecordingState { active: boolean; steps: RecordedStep[]; warnings: RecordingWarning[];
   /** The steps led to the destination, and it is the page shown. */
   reached: boolean }
@@ -133,6 +139,8 @@ export const SITE_LINK = 'site:link';
 export const SITE_STEP = 'site:step';
 /** Asked by the website's preload, which waits for the answer: may the element with this name be clicked? */
 export const SITE_GUARD = 'site:guard';
+/** Sent by the website's preload: a SiteProblem. */
+export const SITE_PROBLEM = 'site:problem';
 /** Sent to the website's preload: report the element under the pointer. */
 export const SITE_HOVER = 'site:hover';
 /** Sent by the main process. */

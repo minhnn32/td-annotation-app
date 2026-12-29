@@ -1,11 +1,11 @@
 import { needsName } from '../../core/answers';
 import { resolveUrl } from '../../core/patterns';
 import type { Step } from '../../core/types';
-import type { RecordedStep, RecordingState } from '../../shared/api';
+import type { ByHand, RecordedStep, RecordingState, RecordingWarning } from '../../shared/api';
 import { attempt, button, h, plural } from '../dom';
 import { confirmDialog, unsavedPathDialog } from './confirm';
 import type { Session } from './session';
-import { KIND, WARNING } from './words';
+import { BY_HAND, KIND, NOT_RECORDED } from './words';
 
 /** The path being made: recorded just now, or a saved one whose names are edited. */
 interface Draft {
@@ -15,6 +15,15 @@ interface Draft {
   names: Map<number, string>;
   warnings: RecordingState['warnings'];
   reached: boolean;
+}
+
+function warningText(all: RecordingState['warnings']): string {
+  const ways = all.filter((w) => w in BY_HAND).map((w) => BY_HAND[w as ByHand]);
+  return [
+    ways.length > 0 && `You used ${ways.join(', ')}. A path must consist of actions on the page: check that the steps alone `
+      + 'lead to the destination.',
+    ...Object.entries(NOT_RECORDED).filter(([w]) => all.includes(w as RecordingWarning)).map(([, text]) => text),
+  ].filter(Boolean).join(' ');
 }
 
 /** The line under the website: records the correct path of the selected transition. Recording is optional. */
@@ -56,7 +65,7 @@ export function recordBar(session: Session, cover: () => () => void) {
   };
   const save = (): Promise<boolean> => {
     const correctedPath = draft!.steps.map((step): Step => {
-      const { id: _id, suggestion: _suggestion, ...rest } = step;
+      const { id: _id, ...rest } = step;
       return { ...rest, label: nameOf(step) };
     });
     end();
@@ -123,9 +132,9 @@ export function recordBar(session: Session, cover: () => () => void) {
     const number = h('span', { className: 'number' });
     const name = h('input', { value: nameOf(step), autocomplete: 'off', maxLength: 200, placeholder: 'Name it',
       oninput: () => { draft?.names.set(step.id, name.value); render(); } });
-    const use = button(`Use "${step.suggestion}"`, () => {
-      draft?.names.set(step.id, step.suggestion);
-      name.value = step.suggestion;
+    const use = button(`Use "${step.name}"`, () => {
+      draft?.names.set(step.id, step.name);
+      name.value = step.name;
       render();
       name.focus();
     }, { title: 'The name in the code of the page. Use it only if a user would recognise the element by it.' });
@@ -143,7 +152,7 @@ export function recordBar(session: Session, cover: () => () => void) {
       remove.setAttribute('aria-label', `Delete step ${n}`);
       rowElement.classList.toggle('nameless', missing);
       hint.hidden = !missing;
-      use.hidden = !missing || needsName({ label: step.suggestion });
+      use.hidden = !missing || needsName({ label: step.name });
       // Edit names is about names only
       remove.hidden = draft?.mode === 'names';
     } };
@@ -199,8 +208,7 @@ export function recordBar(session: Session, cover: () => () => void) {
     if (wanted.some((b, i) => buttons.children[i] !== b) || buttons.children.length !== wanted.length) buttons.replaceChildren(...wanted);
     renderSteps();
     warnings.hidden = !draft?.warnings.length;
-    const text = draft?.warnings.length ? `You used ${draft.warnings.map((w) => WARNING[w]).join(', ')}. A path must consist of `
-      + 'actions on the page: check that the steps alone lead to the destination.' : '';
+    const text = warningText(draft?.warnings ?? []);
     if (warnings.textContent !== text) warnings.textContent = text;
   }
 
@@ -225,7 +233,7 @@ export function recordBar(session: Session, cover: () => () => void) {
     async editNames(): Promise<void> {
       if (!await leave()) return;
       draft = { mode: 'names', names: new Map(), warnings: [], reached: false,
-        steps: session.transition(selected).correctedPath.map((step, i) => ({ ...step, id: i, suggestion: '' })) };
+        steps: session.transition(selected).correctedPath.map((step, i) => ({ ...step, id: i })) };
       render();
       list.querySelector('input')?.focus();
     },
