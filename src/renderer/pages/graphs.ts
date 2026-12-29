@@ -15,6 +15,7 @@ export interface GraphsActions {
   importFolder(): void;
   importFiles(): void;
   open(fingerprint: string): void;
+  combine(): void;
 }
 
 export function graphsPage(initial: AppState, actions: GraphsActions): void {
@@ -23,6 +24,14 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
   const list = h('div', { className: 'graph-list' });
   const summary = h('p', { className: 'muted' });
   const selectionBar = h('div', { className: 'selection-bar' });
+
+  const saved = h('p', { className: 'saved', role: 'status' });
+  const exportAll = button('Export results', () => exportGraphs(null));
+  const exportGraphs = (fingerprints: string[] | null) => void attempt(async () => {
+    saved.textContent = '';
+    const done = await window.api.results.export(fingerprints);
+    if (done) saved.textContent = `Saved ${plural(done.graphs, 'graph')} to ${done.path}`;
+  });
 
   const siteOf = (g: GraphSummary): Site | undefined => state.sites.find((s) => s.id === g.siteId);
 
@@ -131,6 +140,7 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
     selectionBar.replaceChildren(
       all,
       h('label', { htmlFor: 'select-all' }, selected.size ? `${selected.size} selected:` : 'select several:'),
+      act('Export results', () => exportGraphs([...selected])),
       ...(view.filter === 'removed'
         ? [act('Restore', () => void change(() => ({ hidden: false })))]
         : [act('Mark done', () => void change(() => ({ status: 'done' }))),
@@ -160,6 +170,9 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
     const mine = state.graphs.filter((g) => !g.hidden);
     const todo = mine.filter((g) => g.status === 'todo' || g.status === 'in_progress').length;
     summary.textContent = `${state.annotator} · ${plural(mine.length, 'graph')} · ${todo} to do`;
+    const all = mine.filter((g) => g.status !== 'skipped').length;
+    exportAll.disabled = !all;
+    exportAll.title = `Save one file with your answers for ${plural(all, 'graph')}: all except removed and skipped ones`;
     renderList();
   };
 
@@ -175,6 +188,8 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
       h('div', { className: 'toolbar' },
         button('Import folder', actions.importFolder, { className: 'primary' }),
         button('Import files', actions.importFiles),
+        exportAll,
+        button('Combine results', actions.combine, { title: 'Scores and agreement from several people\'s results files' }),
         h('label', { htmlFor: 'filter' }, 'Show'),
         filter,
         h('input', {
@@ -182,6 +197,7 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
           oninput: (event: Event) => { view.search = (event.target as HTMLInputElement).value; renderList(); },
         }))),
     list,
-    selectionBar);
+    selectionBar,
+    saved);
   render();
 }

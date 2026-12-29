@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { Library } from '../core/library';
 import { Store } from '../core/store';
 import { registerAppIpc } from './appIpc';
+import { registerResultsIpc } from './resultsIpc';
 import { registerSiteIpc } from './siteIpc';
 
 // userData also holds the browser profile and the website sessions
@@ -22,6 +23,7 @@ function createWindow(library: Library): BrowserWindow {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   registerAppIpc(win, library);
   registerSiteIpc(win, library);
+  registerResultsIpc(win, library);
   void win.loadFile(join(__dirname, '../renderer/index.html'));
   return win;
 }

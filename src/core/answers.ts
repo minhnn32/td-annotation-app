@@ -1,6 +1,8 @@
 import type { Graph, ScreenAnswer, Step, Ync } from './types';
 
 export type Verdict = 'correct' | 'wrong' | 'cannot_verify';
+/** A graph's transitions and what one person answered about them. */
+export type Marked = Pick<Graph, 'transitions' | 'screens' | 'answers'>;
 /** Screen -> the answer given to it in the graph called `from`. */
 export type Suggestions = Record<string, { answer: ScreenAnswer; from: string }>;
 
@@ -35,17 +37,17 @@ export function screenToYnc(a?: ScreenAnswer): Ync | undefined {
   }
 }
 
-function ends(g: Graph, i: number): [Ync | undefined, Ync | undefined] {
+function ends(g: Marked, i: number): [Ync | undefined, Ync | undefined] {
   const t = g.transitions[i];
   return [screenToYnc(g.screens[t.origin]), screenToYnc(g.screens[t.destination])];
 }
 
-export function actionsAsked(g: Graph, i: number): boolean {
+export function actionsAsked(g: Marked, i: number): boolean {
   return ends(g, i).every((a) => a === 'yes');
 }
 
 /** Same rule as the web tool's scoring: incomplete until both screens, and actions when asked, are answered. */
-export function verdict(g: Graph, i: number): Verdict | undefined {
+export function verdict(g: Marked, i: number): Verdict | undefined {
   const given = ends(g, i);
   // an actions answer kept from before a screen answer changed does not count
   if (actionsAsked(g, i)) given.push(g.answers[i]?.actions);

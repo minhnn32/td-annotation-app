@@ -1,0 +1,74 @@
+// Export results and Combine results: the files behind them.
+import { app, type BrowserWindow } from 'electron';
+import { basename, join } from 'node:path';
+import type { Library } from '../core/library';
+import { combine, exportResults, MAX_RESULTS_BYTES, resultsFileName, toCsv, type InputFile } from '../core/results';
+import { RESULTS_CHANNELS, type CombineView } from '../shared/api';
+import { chooseOpen, chooseSave } from './dialogs';
+import { readResultsFile, writeOut } from './files';
+import { handle } from './ipc';
+
+const inDocuments = (name: string): string => join(app.getPath('documents'), name);
+
+export function registerResultsIpc(win: BrowserWindow, library: Library): void {
+  /** The files chosen for combining, kept until "Start over" or the end of the app. */
+  let chosen: (InputFile & { path: string })[] = [];
+
+  const view = (): CombineView => {
+    const { rows: _, ...rest } = combine(chosen);
+    return rest;
+  };
+
+  /** Files from two computers often have the same name: the second is shown as "name (2)". */
+  const freeName = (path: string): string => {
+    const name = basename(path);
+    let shown = name;
+    for (let n = 2; chosen.some((f) => f.path !== path && f.fileName === shown); n++) shown = `${name} (${n})`;
+    return shown;
+  };
+
+  handle(win, RESULTS_CHANNELS, {
+    export: async (fingerprints) => {
+      const { annotator, graphs, sites } = library.toExport(fingerprints);
+      const now = new Date();
+      const text = JSON.stringify(exportResults(annotator, graphs, sites, now.toISOString()));
+      if (Buffer.byteLength(text) > MAX_RESULTS_BYTES) {
+        throw new Error('these graphs make a file larger than 50 MB: export fewer graphs at a time');
+      }
+      // Windows shows only the title of a save dialog, so the number is in it too
+      const many = `${graphs.length} ${graphs.length === 1 ? 'graph' : 'graphs'}`;
+      const path = await chooseSave(win, { title: `Export results: ${many}`, message: `${many} will be saved in this file`,
+        defaultPath: inDocuments(resultsFileName(annotator, now)),
+        filters: [{ name: 'Results (.json)', extensions: ['json'] }] });
+      if (!path) return null;
+      await writeOut(path, text);
+      return { graphs: graphs.length, path };
+    },
+    get: () => view(),
+    add: async () => {
+      const paths = await chooseOpen(win, { title: 'Add results files', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Results (.json)', extensions: ['json'] }] });
+      for (const path of paths) {
+        const file = { path, fileName: freeName(path), ...await readResultsFile(path) };
+        // chosen again: what the file holds now replaces what it held
+        const at = chosen.findIndex((f) => f.path === path);
+        if (at < 0) chosen.push(file);
+        else chosen[at] = file;
+      }
+      return view();
+    },
+    clear: () => {
+      chosen = [];
+      return view();
+    },
+    saveCsv: async () => {
+      const { rows } = combine(chosen);
+      if (!rows.length) throw new Error('there are no answers to save');
+      const path = await chooseSave(win, { title: 'Save CSV', defaultPath: inDocuments('combined-results.csv'),
+        filters: [{ name: 'CSV (.csv)', extensions: ['csv'] }] });
+      if (!path) return null;
+      await writeOut(path, toCsv(rows));
+      return path;
+    },
+  });
+}

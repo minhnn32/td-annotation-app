@@ -1,18 +1,11 @@
 // The IPC handlers behind window.api.
-import { app, dialog, type BrowserWindow, type OpenDialogOptions } from 'electron';
+import type { BrowserWindow } from 'electron';
 import { isIgnored, type ImportFile } from '../core/importPlan';
 import type { Library } from '../core/library';
 import { CHANNELS, SAVE_NOW, type Preview, type SaveFailure } from '../shared/api';
+import { chooseOpen } from './dialogs';
 import { readChosenFiles, readFolder } from './files';
 import { answerSync, handle } from './ipc';
-
-async function choose(win: BrowserWindow, options: OpenDialogOptions): Promise<string[]> {
-  // tests cannot click the system's file dialog
-  const forTest = process.env.TDA_TEST_DIALOG_PATHS;
-  if (forTest && !app.isPackaged) return JSON.parse(forTest) as string[];
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, options);
-  return canceled ? [] : filePaths;
-}
 
 export function registerAppIpc(win: BrowserWindow, library: Library): void {
   const preview = (files: ImportFile[], unreadableFolders: string[] = []): Preview => ({
@@ -26,13 +19,13 @@ export function registerAppIpc(win: BrowserWindow, library: Library): void {
     getState: () => library.state(),
     setAnnotator: (name) => library.setAnnotator(name),
     chooseFolder: async () => {
-      const [folder] = await choose(win, { title: 'Import folder', properties: ['openDirectory'] });
+      const [folder] = await chooseOpen(win, { title: 'Import folder', properties: ['openDirectory'] });
       if (!folder) return null;
       const { files, unreadableFolders } = await readFolder(folder);
       return preview(files, unreadableFolders);
     },
     chooseFiles: async () => {
-      const paths = await choose(win, { title: 'Import files', properties: ['openFile', 'multiSelections'],
+      const paths = await chooseOpen(win, { title: 'Import files', properties: ['openFile', 'multiSelections'],
         filters: [{ name: 'Diagrams (.json)', extensions: ['json'] }] });
       return paths.length ? preview(await readChosenFiles(paths)) : null;
     },

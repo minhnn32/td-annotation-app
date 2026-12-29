@@ -243,3 +243,24 @@ button.record { color: var(--bad); }
 .start-states li button:first-child { overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .start-states li button.remove { border-color: transparent; background: none; padding: 2px 6px; }
 .start-states p { flex: 1 1 200px; margin: 0; }
+
+/* ---- export and combine ---- */
+.saved { margin: 0; color: var(--good); overflow-wrap: anywhere; }
+.saved:empty { display: none; }
+.combine { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.combine > * { flex: none; }
+.combine h2 { margin: 0; overflow-wrap: anywhere; }
+.combine h2 .muted { font-size: 13px; font-weight: 400; margin-left: 8px; }
+.combine section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px; }
+.combine th { position: static; width: auto; font-size: 13px; }
+.combine th:first-child { width: 14%; }
+.combine .files th:first-child { width: 40%; }
+.combine th small { display: block; font-weight: 400; color: var(--muted); }
+.combine td { font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.combine td small { display: block; color: var(--muted); }
+.combine .problems ul { list-style: disc; padding-left: 20px; }
+.combine .problems li { overflow-wrap: anywhere; }
+.combine-foot { display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
+.combine-foot p { margin: 0; min-width: 0; }
+.combine-foot .saved { flex: 1; }

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { BROWSER_CHANNELS, BROWSER_SHORTCUT, BROWSER_STATE, CHANNELS, RECORDING_CHANGE, RECORDING_CHANNELS, REPLAY_CHANNELS,
-  REPLAY_PROGRESS, SAVE_NOW, START_STATE_CHANNELS } from '../shared/api';
+  REPLAY_PROGRESS, RESULTS_CHANNELS, SAVE_NOW, START_STATE_CHANNELS } from '../shared/api';
 
 const methods = (channels: Record<string, string>) => Object.fromEntries(Object.entries(channels).map(
   ([method, channel]) => [method, (...args: unknown[]) => ipcRenderer.invoke(channel, ...args)]));
@@ -18,4 +18,5 @@ contextBridge.exposeInMainWorld('api', {
   recording: { ...methods(RECORDING_CHANNELS), onChange: subscribe(RECORDING_CHANGE) },
   replay: { ...methods(REPLAY_CHANNELS), onProgress: subscribe(REPLAY_PROGRESS) },
   startStates: methods(START_STATE_CHANNELS),
+  results: methods(RESULTS_CHANNELS),
 });

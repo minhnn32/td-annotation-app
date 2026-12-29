@@ -252,3 +252,21 @@ describe('annotator and state', () => {
     expect(g).not.toHaveProperty('transitions');
   });
 });
+
+describe('toExport', () => {
+  it('gives the named graphs, or all that are neither removed nor skipped', () => {
+    const lib = open();
+    lib.setAnnotator('Aki');
+    lib.importRows(lib.plan([file('a.json'), file('b.json', '/c'), file('c.json', '/d')]).map((row) => ask(row)));
+    const [a, b, c] = lib.state().graphs.map((g) => g.fingerprint);
+    lib.updateGraph(b, { status: 'skipped' });
+    lib.updateGraph(c, { hidden: true });
+    expect(lib.toExport(null).graphs.map((g) => g.fingerprint)).toEqual([a]);
+    expect(lib.toExport([b, c, c]).graphs.map((g) => g.fingerprint)).toEqual([b, c]);
+    expect(lib.toExport(null)).toMatchObject({ annotator: 'Aki', sites: [{ name: 'a' }] });
+    expect(() => lib.toExport(['nope'])).toThrow('not in your list');
+    expect(() => lib.toExport('all')).toThrow();
+    lib.updateGraph(a, { status: 'skipped' });
+    expect(() => lib.toExport(null)).toThrow('no graphs to export');
+  });
+});

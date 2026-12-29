@@ -85,7 +85,7 @@ export function seed(baseUrl: string, graphs: (Partial<Graph> & Pick<Graph, 'nam
   const write = (name: string, data: unknown) => writeFileSync(join(dataDir, name), JSON.stringify(data));
   write('settings.json', { annotator: 'Aki' });
   write('sites.json', [{ id: 's1', name: 'shop', baseUrl, examples: {}, startStates: [], ...site }]);
-  graphs.forEach((g, i) => write(`graphs/g${i}.json`, { fingerprint: `g${i}`, siteId: 's1',
+  graphs.forEach((g, i) => write(`graphs/${g.fingerprint ?? `g${i}`}.json`, { fingerprint: `g${i}`, siteId: 's1',
     importedAt: `2026-01-01T00:00:0${i}Z`, status: 'todo', skipReason: '', hidden: false, screens: {}, answers: {}, ...g }));
   return dataDir;
 }

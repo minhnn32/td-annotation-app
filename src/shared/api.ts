@@ -1,6 +1,7 @@
 // The bridge between the window and the main process: window.api, built by src/preload/app.ts.
 import type { Suggestions } from '../core/answers';
 import type { ImportRow } from '../core/importPlan';
+import type { Combined } from '../core/results';
 import type { Graph, GraphStatus, ScreenAnswer, Site, Step, TransitionAnswer } from '../core/types';
 import type { ShortcutId } from './shortcuts';
 
@@ -162,7 +163,23 @@ interface StartStateMethods {
   remove(siteId: string, name: string): Promise<Site>;
 }
 
+/** What the Combine page shows; the rows of the CSV stay in the main process. */
+export type CombineView = Omit<Combined, 'rows'>;
+
+interface ResultsMethods {
+  /** Saves these graphs, or with null all that are neither removed nor skipped. Null when the dialog was closed. */
+  export(fingerprints: string[] | null): Promise<{ graphs: number; path: string } | null>;
+  /** The files chosen so far, combined. */
+  get(): Promise<CombineView>;
+  /** Asks for more files. */
+  add(): Promise<CombineView>;
+  clear(): Promise<CombineView>;
+  /** Where the CSV was saved; null when the dialog was closed. */
+  saveCsv(): Promise<string | null>;
+}
+
 export interface Api extends AppMethods {
+  results: ResultsMethods;
   /** Saves before the window closes: returns only when everything is written, with what could not be. */
   saveNow(calls: SaveCall[]): SaveFailure[];
   browser: BrowserMethods & {
@@ -196,6 +213,9 @@ export const REPLAY_CHANNELS: Record<keyof ReplayMethods, string> = {
 };
 export const START_STATE_CHANNELS: Record<keyof StartStateMethods, string> = {
   record: 'startStates:record', save: 'startStates:save', remove: 'startStates:remove',
+};
+export const RESULTS_CHANNELS: Record<keyof ResultsMethods, string> = {
+  export: 'results:export', get: 'results:get', add: 'results:add', clear: 'results:clear', saveCsv: 'results:saveCsv',
 };
 export const SAVE_NOW = 'app:saveNow';
 /** Sent by the website's preload: the address of a link that was clicked. */

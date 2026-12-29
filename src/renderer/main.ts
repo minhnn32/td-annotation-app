@@ -2,6 +2,7 @@ import type { Preview } from '../shared/api';
 import { attempt, h } from './dom';
 import { nextGraph } from './graphOrder';
 import { annotatePage } from './pages/annotate';
+import { combinePage } from './pages/combine';
 import { graphsPage } from './pages/graphs';
 import { importPreviewPage } from './pages/importPreview';
 import { welcomePage } from './pages/welcome';
@@ -28,6 +29,7 @@ async function home(): Promise<void> {
     importFolder: () => void importFrom(() => window.api.chooseFolder()),
     importFiles: () => void importFrom(() => window.api.chooseFiles()),
     open: (fingerprint) => void attempt(() => openGraph(fingerprint)),
+    combine: () => void attempt(async () => combinePage(await window.api.results.get(), goHome)),
   });
 }
 

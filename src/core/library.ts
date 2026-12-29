@@ -7,12 +7,12 @@ import { isWebAddress } from './patterns';
 import type { Store } from './store';
 import type { Granularity, Graph, GraphStatus, Reason, ScreenAnswer, ScreenExists, Site, Step, StepKind, TransitionAnswer, Ync } from './types';
 
-const STATUSES: GraphStatus[] = ['todo', 'in_progress', 'done', 'skipped'];
+export const STATUSES: GraphStatus[] = ['todo', 'in_progress', 'done', 'skipped'];
 
-const EXISTS: ScreenExists[] = ['yes', 'error_page', 'redirect', 'cannot_access'];
-const GRANULARITY: Granularity[] = ['correct', 'too_broad', 'too_narrow'];
-const YNC: Ync[] = ['yes', 'no', 'cannot_verify'];
-const REASONS: Reason[] = ['wrong_step', 'missing_step', 'unneeded_step', 'bad_label', 'no_path'];
+export const EXISTS: ScreenExists[] = ['yes', 'error_page', 'redirect', 'cannot_access'];
+export const GRANULARITY: Granularity[] = ['correct', 'too_broad', 'too_narrow'];
+export const YNC: Ync[] = ['yes', 'no', 'cannot_verify'];
+export const REASONS: Reason[] = ['wrong_step', 'missing_step', 'unneeded_step', 'bad_label', 'no_path'];
 
 export const STEP_KINDS: StepKind[] = ['click', 'hover', 'fill', 'submit'];
 
@@ -57,6 +57,15 @@ export class Library {
       status: g.status, skipReason: g.skipReason, hidden: g.hidden, ...progress(g),
       started: Object.keys(g.screens).length > 0 || Object.keys(g.answers).length > 0 }));
     return { annotator: this.annotator, sites: this.sites, graphs, damaged: this.damaged };
+  }
+
+  /** The graphs to export: those named, or all that are neither removed nor skipped. */
+  toExport(fingerprints: unknown): { annotator: string; graphs: Graph[]; sites: Site[] } {
+    if (fingerprints !== null && !Array.isArray(fingerprints)) throw new Error('nothing to export');
+    const graphs = fingerprints === null ? this.graphs.filter((g) => !g.hidden && g.status !== 'skipped')
+      : [...new Set(fingerprints)].map((f) => this.graph(f));
+    if (!graphs.length) throw new Error('there are no graphs to export');
+    return { annotator: this.annotator, graphs, sites: this.sites };
   }
 
   setAnnotator(name: unknown): void {

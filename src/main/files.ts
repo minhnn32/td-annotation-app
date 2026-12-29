@@ -1,7 +1,8 @@
-// Reads the files an annotator chose for import. No Electron here.
-import { readFile, readdir, stat } from 'node:fs/promises';
+// Reads and writes the files the annotator chooses. No Electron here.
+import { readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { isIgnored, type ImportFile } from '../core/importPlan';
+import { MAX_RESULTS_BYTES, type InputFile } from '../core/results';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const AT_ONCE = 16;
@@ -53,4 +54,28 @@ export async function readFolder(root: string): Promise<{ files: ImportFile[]; u
   // the files of the folder itself first, so that of two equal names the outer one keeps it
   found.sort((a, b) => a.relPath.split('/').length - b.relPath.split('/').length);
   return { files: await readAll(found), unreadableFolders };
+}
+
+export async function readResultsFile(path: string): Promise<Pick<InputFile, 'text' | 'error'>> {
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) return { text: null, error: 'the file could not be read: it is not an ordinary file' };
+    if (info.size > MAX_RESULTS_BYTES) return { text: null, error: 'the file is larger than 50 MB' };
+    return { text: await readFile(path, 'utf8') };
+  } catch (e) {
+    return { text: null, error: `the file could not be read (${(e as NodeJS.ErrnoException).code ?? e})` };
+  }
+}
+
+/** Writes beside the file first, so that a file already there is never left half written. */
+export async function writeOut(path: string, text: string): Promise<void> {
+  const tmp = `${path}.tmp`;
+  try {
+    await writeFile(tmp, text);
+    await rename(tmp, path);
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => {});
+    throw new Error(`the file could not be saved (${(e as NodeJS.ErrnoException).code ?? e}): close it if it is open in `
+      + 'another program, or choose another folder');
+  }
 }
