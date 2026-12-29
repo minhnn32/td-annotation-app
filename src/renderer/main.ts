@@ -1,5 +1,7 @@
 import type { Preview } from '../shared/api';
-import { attempt, button, h, show } from './dom';
+import { attempt, h } from './dom';
+import { nextGraph } from './graphOrder';
+import { annotatePage } from './pages/annotate';
 import { graphsPage } from './pages/graphs';
 import { importPreviewPage } from './pages/importPreview';
 import { welcomePage } from './pages/welcome';
@@ -11,8 +13,13 @@ function damagedBanner(damaged: string[]): void {
     + 'latest answers. Otherwise import the diagram again. The damaged files are not deleted.'));
 }
 
+/** Ends the annotation page, when it is the one shown. */
+let leave = (): void => {};
+
 async function home(): Promise<void> {
   const state = await window.api.getState();
+  leave();
+  leave = () => {};
   damagedBanner(state.damaged);
   if (!state.annotator) return welcomePage(home);
   graphsPage(state, {
@@ -51,13 +58,23 @@ function importFrom(choose: () => Promise<Preview | null>): Promise<void> {
   });
 }
 
-/** Placeholder until the annotation page exists. */
+let opening = false;
 async function openGraph(fingerprint: string): Promise<void> {
-  const graph = await window.api.openGraph(fingerprint);
-  show(
-    h('header', {}, h('div', {}, h('h1', { tabIndex: -1 }, graph.name))),
-    h('p', {}, 'The annotation page is not built yet.'),
-    h('div', { className: 'buttons' }, button('Back', goHome)));
+  if (opening) return;
+  opening = true;
+  try {
+    const view = await window.api.openGraph(fingerprint);
+    leave();
+    leave = annotatePage(view, { home: goHome, nextGraph: () => void attempt(() => openNext(fingerprint)) });
+  } finally {
+    opening = false;
+  }
+}
+
+/** Goes to the next graph to do; back to the list when there is none. */
+async function openNext(fingerprint: string): Promise<void> {
+  const next = nextGraph(await window.api.getState(), fingerprint);
+  await (next ? openGraph(next.fingerprint) : home());
 }
 
 goHome();

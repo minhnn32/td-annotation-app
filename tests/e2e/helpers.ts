@@ -1,7 +1,8 @@
 import { _electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { Graph, Site, Transition } from '../../src/core/types';
 
 export const FIXTURES = resolve(__dirname, '../fixtures/graphs');
 
@@ -66,4 +67,38 @@ export async function hold(app: ElectronApplication, channel: string): Promise<(
   return async () => {
     await app.evaluate(() => (globalThis as { release?: () => void }).release!());
   };
+}
+
+export const move = (origin: string, destination: string, ...paths: string[][]): Transition => ({ role: 'user', origin,
+  destination, relation: 'ボタンクリック', label: paths[0]?.at(-1) ?? '', provenance: 'confirmed', paths, evidence: [], cause: '' });
+
+/** A data folder in which graphs of one website are already imported; the first graph has the fingerprint "g0". */
+export function seed(baseUrl: string, graphs: (Partial<Graph> & Pick<Graph, 'name' | 'transitions'>)[],
+  site: Partial<Site> = {}): string {
+  const dataDir = tempDir();
+  mkdirSync(join(dataDir, 'graphs'));
+  const write = (name: string, data: unknown) => writeFileSync(join(dataDir, name), JSON.stringify(data));
+  write('settings.json', { annotator: 'Aki' });
+  write('sites.json', [{ id: 's1', name: 'shop', baseUrl, examples: {}, startStates: [], ...site }]);
+  graphs.forEach((g, i) => write(`graphs/g${i}.json`, { fingerprint: `g${i}`, siteId: 's1',
+    importedAt: `2026-01-01T00:00:0${i}Z`, status: 'todo', skipReason: '', hidden: false, screens: {}, answers: {}, ...g }));
+  return dataDir;
+}
+
+export const storedGraph = (dataDir: string, fingerprint = 'g0'): Graph => json(dataDir, 'graphs', `${fingerprint}.json`);
+
+/** The page shown in the browser column. */
+export async function sitePage(app: ElectronApplication, page: Page): Promise<Page> {
+  await expect.poll(() => app.context().pages().filter((p) => p !== page).length).toBe(1);
+  return app.context().pages().find((p) => p !== page)!;
+}
+
+/** Presses a key while the website has the keyboard, the way the system does it. */
+export async function pressInSite(app: ElectronApplication, keyCode: string, modifiers: ('control' | 'shift')[]): Promise<void> {
+  await app.evaluate(({ webContents }, input) => {
+    const site = webContents.getAllWebContents().find((wc) => wc.getURL().startsWith('http'))!;
+    site.focus();
+    site.sendInputEvent({ type: 'keyDown', ...input });
+    site.sendInputEvent({ type: 'keyUp', ...input });
+  }, { keyCode, modifiers });
 }

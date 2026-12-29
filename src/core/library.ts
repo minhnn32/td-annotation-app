@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import type { AppState, GraphSummary, ImportOutcome } from '../shared/api';
-import { progress } from './answers';
+import type { AppState, GraphSummary, GraphView, ImportOutcome, SavedStatus } from '../shared/api';
+import { progress, suggestScreens } from './answers';
 import { planImport, type ImportFile, type ImportRow } from './importPlan';
 import { normaliseAddress, rowProblem } from './importRules';
 import type { Store } from './store';
-import type { Graph, GraphStatus, Site } from './types';
+import type { Granularity, Graph, GraphStatus, Reason, ScreenAnswer, ScreenExists, Site, Step, TransitionAnswer, Ync } from './types';
 
 const STATUSES: GraphStatus[] = ['todo', 'in_progress', 'done', 'skipped'];
+
+const EXISTS: ScreenExists[] = ['yes', 'error_page', 'redirect', 'cannot_access'];
+const GRANULARITY: Granularity[] = ['correct', 'too_broad', 'too_narrow'];
+const YNC: Ync[] = ['yes', 'no', 'cannot_verify'];
+const REASONS: Reason[] = ['wrong_step', 'missing_step', 'unneeded_step', 'bad_label', 'no_path'];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string';
@@ -21,6 +26,7 @@ const PATCH: Record<string, (v: unknown) => boolean> = {
 
 const isStep = (v: unknown): boolean =>
   isObject(v) && ['label', 'kind', 'role', 'selector', 'visibleText', 'url'].every((k) => isText(v[k]));
+const isOneOf = (list: string[], v: unknown): boolean => v === undefined || (isText(v) && list.includes(v));
 const isStartState = (v: unknown): boolean =>
   isObject(v) && isText(v.name) && isText(v.startUrl) && Array.isArray(v.steps) && v.steps.every(isStep);
 
@@ -57,6 +63,58 @@ export class Library {
     const found = this.graphs.find((g) => g.fingerprint === fingerprint);
     if (!found) throw new Error('that graph is not in your list');
     return found;
+  }
+
+  site(id: unknown): Site {
+    const found = this.sites.find((s) => s.id === id);
+    if (!found) throw new Error("the address of this graph's website is missing from the saved data");
+    return found;
+  }
+
+  /** All the annotation page needs; suggestions come from the annotator's other graphs of the website. */
+  view(fingerprint: unknown): GraphView {
+    const graph = this.graph(fingerprint);
+    return { graph, site: this.site(graph.siteId),
+      suggestions: suggestScreens(graph, this.graphs.filter((g) => !g.hidden)) };
+  }
+
+  answerScreen(fingerprint: unknown, screen: unknown, answer: unknown): SavedStatus {
+    const graph = this.graph(fingerprint);
+    if (!isText(screen) || !graph.transitions.some((t) => t.origin === screen || t.destination === screen)) {
+      throw new Error('that screen is not in this graph');
+    }
+    if (!isObject(answer) || !isOneOf(EXISTS, answer.exists) || !isOneOf(GRANULARITY, answer.granularity)
+      || !isText(answer.note)) throw new Error('that is not a valid answer');
+    const { exists, granularity, note } = answer as unknown as ScreenAnswer;
+    const saved: ScreenAnswer = { note };
+    if (exists) saved.exists = exists;
+    // only asked about a screen that exists
+    if (exists === 'yes' && granularity) saved.granularity = granularity;
+    return this.saveAnswer(graph, { screens: { ...graph.screens, [screen]: saved } });
+  }
+
+  answerTransition(fingerprint: unknown, index: unknown, answer: unknown): SavedStatus {
+    const graph = this.graph(fingerprint);
+    if (!Number.isInteger(index) || !graph.transitions[index as number]) {
+      throw new Error('that transition is not in this graph');
+    }
+    if (!isObject(answer) || !isOneOf(YNC, answer.actions) || !isText(answer.note)
+      || !Array.isArray(answer.reasons) || !answer.reasons.every((r) => REASONS.includes(r))
+      || !Array.isArray(answer.correctedPath) || !answer.correctedPath.every(isStep)) {
+      throw new Error('that is not a valid answer');
+    }
+    const { actions, reasons, note, correctedPath } = answer as unknown as TransitionAnswer;
+    const saved: TransitionAnswer = { reasons: actions === 'no' ? [...new Set(reasons)] : [], note,
+      correctedPath: correctedPath as Step[], updatedAt: new Date().toISOString() };
+    if (actions) saved.actions = actions;
+    return this.saveAnswer(graph, { answers: { ...graph.answers, [index as number]: saved } });
+  }
+
+  /** Answering starts a graph that was waiting or skipped; a finished one stays finished. */
+  private saveAnswer(graph: Graph, change: Partial<Graph>): SavedStatus {
+    if (graph.status === 'todo' || graph.status === 'skipped') change = { ...change, status: 'in_progress', skipReason: '' };
+    this.save(graph, change);
+    return { status: graph.status, skipReason: graph.skipReason };
   }
 
   /** Plans an import and remembers what was read, so that importRows only has to be told which rows. */

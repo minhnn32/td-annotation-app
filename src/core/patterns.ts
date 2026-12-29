@@ -62,3 +62,14 @@ export function resolveUrl(site: Site, screen: string): string | null {
   }
   return site.baseUrl.replace(/\/+$/, '') + path;
 }
+
+/** The path of a page below the website's address, in the form screens are written; null for a page elsewhere. */
+export function pathOnSite(site: Site, url: string): string | null {
+  if (!URL.canParse(url)) return null;
+  const base = new URL(site.baseUrl);
+  const page = new URL(url);
+  const prefix = base.pathname.replace(/\/+$/, '');
+  if (page.origin !== base.origin) return null;
+  if (page.pathname !== prefix && !page.pathname.startsWith(`${prefix}/`)) return null;
+  return (page.pathname.slice(prefix.length) || '/') + page.search + page.hash;
+}

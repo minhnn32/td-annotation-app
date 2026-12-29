@@ -1,0 +1,53 @@
+import type { Site } from '../../core/types';
+import type { BrowserState } from '../../shared/api';
+import { button, h } from '../dom';
+
+export interface BrowserBarActions { open(url: string): void; logIn(): void; reset(): void;
+  back(): void; forward(): void; reload(): void }
+
+/** What was typed as an address: a path belongs to the website, and http:// may be left out. */
+export function typedAddress(site: Site, text: string): string {
+  const typed = text.trim();
+  if (typed.startsWith('/')) return site.baseUrl + typed;
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`;
+}
+
+export function browserBar(site: Site, actions: BrowserBarActions) {
+  const address = h('input', { 'aria-label': 'Address', autocomplete: 'off', spellcheck: false });
+  const back = button('←', actions.back, { 'aria-label': 'Back', title: 'Back', disabled: true });
+  const forward = button('→', actions.forward, { 'aria-label': 'Forward', title: 'Forward', disabled: true });
+  const reload = button('↻', actions.reload, { 'aria-label': 'Reload', title: 'Reload', disabled: true });
+  const loading = h('span', { className: 'loading', role: 'status' });
+  const login = h('p', { className: 'login-banner', role: 'alert', hidden: true });
+  let url = '';
+
+  const element = h('div', { className: 'browser-bar' },
+    back, forward, reload,
+    h('form', { onsubmit: (event: Event) => {
+      event.preventDefault();
+      if (!address.value.trim()) return;
+      actions.open(typedAddress(site, address.value));
+      address.blur();
+    } }, address, loading),
+    button('Log in', actions.logIn, { title: "Open the website's home page to log in. The login is kept on this computer." }),
+    button('Reset', actions.reset, { title: 'Log out of the website and empty its cart, by deleting its cookies' }));
+  address.onblur = () => { address.value = url; };
+
+  return {
+    element,
+    login,
+    show(state: BrowserState): void {
+      url = state.url;
+      if (document.activeElement !== address) address.value = url;
+      address.title = state.title;
+      back.disabled = !state.canGoBack;
+      forward.disabled = !state.canGoForward;
+      reload.disabled = !state.url;
+      loading.textContent = state.loading ? 'Loading…' : '';
+      const warn = state.loginRedirect ? 'The website sent you to a login page: your session may have expired. '
+        + 'Log in below, then open the page again before you answer.' : '';
+      if (login.textContent !== warn) login.textContent = warn;
+      login.hidden = !warn;
+    },
+  };
+}

@@ -5,7 +5,8 @@
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Diagram annotation</title>
-  <link rel="stylesheet" href="styles.css">
+  <!-- with this id cytoscape finds its rules here and adds no style element, which the policy above refuses -->
+  <link rel="stylesheet" href="styles.css" id="__________cytoscape_stylesheet">
 </head>
 <body>
   <div id="banner"></div>

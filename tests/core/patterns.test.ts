@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPattern, matches, resolveUrl } from '../../src/core/patterns';
+import { isPattern, matches, pathOnSite, resolveUrl } from '../../src/core/patterns';
 import { site } from './make';
 
 describe('isPattern', () => {
@@ -64,5 +64,20 @@ describe('resolveUrl', () => {
     const examples = { '/item?id={id}': 'http://old.host/item?id=4', '/p/{id}': '/p/9' };
     expect(resolveUrl(site({ examples }), '/item?id={id}')).toBe('http://shop.test/item?id=4');
     expect(resolveUrl(site({ examples }), '/p/{id}')).toBe('http://shop.test/p/9');
+  });
+});
+
+describe('pathOnSite', () => {
+  it('is the part of the address after the website address', () => {
+    expect(pathOnSite(site(), 'http://shop.test/item?id=4#top')).toBe('/item?id=4#top');
+    expect(pathOnSite(site(), 'http://shop.test')).toBe('/');
+    expect(pathOnSite(site({ baseUrl: 'http://shop.test/app' }), 'http://shop.test/app/item?id=4')).toBe('/item?id=4');
+    expect(pathOnSite(site({ baseUrl: 'http://shop.test/app' }), 'http://shop.test/app?x=1')).toBe('/?x=1');
+  });
+
+  it('is null for a page of another website', () => {
+    expect(pathOnSite(site(), 'http://other.test/item')).toBeNull();
+    expect(pathOnSite(site({ baseUrl: 'http://shop.test/app' }), 'http://shop.test/apple')).toBeNull();
+    expect(pathOnSite(site(), '')).toBeNull();
   });
 });

@@ -1,9 +1,10 @@
 // The IPC handlers behind window.api.
-import { app, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron';
+import { app, dialog, type BrowserWindow, type OpenDialogOptions } from 'electron';
 import { isIgnored, type ImportFile } from '../core/importPlan';
 import type { Library } from '../core/library';
-import { CHANNELS, type Api, type Preview } from '../shared/api';
+import { CHANNELS, SAVE_NOW, type Preview } from '../shared/api';
 import { readChosenFiles, readFolder } from './files';
+import { answerSync, handle } from './ipc';
 
 async function choose(win: BrowserWindow, options: OpenDialogOptions): Promise<string[]> {
   // tests cannot click the system's file dialog
@@ -21,7 +22,7 @@ export function registerAppIpc(win: BrowserWindow, library: Library): void {
   });
 
   // arguments are unknown: the library checks them
-  const handlers: Record<keyof Api, (...args: unknown[]) => unknown> = {
+  const handlers: Record<keyof typeof CHANNELS, (...args: unknown[]) => unknown> = {
     getState: () => library.state(),
     setAnnotator: (name) => library.setAnnotator(name),
     chooseFolder: async () => {
@@ -38,19 +39,22 @@ export function registerAppIpc(win: BrowserWindow, library: Library): void {
     importRows: (rows) => library.importRows(rows),
     updateGraph: (fingerprint, patch) => library.updateGraph(fingerprint, patch),
     updateSite: (site) => library.updateSite(site),
-    openGraph: (fingerprint) => {
-      const { fingerprint: found, name } = library.graph(fingerprint);
-      return { fingerprint: found, name };
-    },
+    openGraph: (fingerprint) => library.view(fingerprint),
+    answerScreen: (fingerprint, screen, answer) => library.answerScreen(fingerprint, screen, answer),
+    answerTransition: (fingerprint, index, answer) => library.answerTransition(fingerprint, index, answer),
   };
+  handle(win, CHANNELS, handlers);
 
-  for (const [method, handler] of Object.entries(handlers)) {
-    ipcMain.handle(CHANNELS[method as keyof Api], (event, ...args) => {
-      // only the app's own page: never the website view or a frame
-      if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
-        throw new Error('not allowed');
+  const savers: Record<string, ((...args: unknown[]) => unknown) | undefined> = {
+    answerScreen: handlers.answerScreen, answerTransition: handlers.answerTransition };
+  answerSync(win, SAVE_NOW, (calls) => {
+    for (const [method, ...args] of calls as [string, ...unknown[]][]) {
+      try {
+        savers[method]?.(...args);
+      } catch (e) {
+        // the window is closing: the other answers must still be saved
+        console.error('an answer could not be saved:', e);
       }
-      return handler(...args);
-    });
-  }
+    }
+  });
 }

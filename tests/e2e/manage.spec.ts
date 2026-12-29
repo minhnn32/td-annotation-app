@@ -42,12 +42,14 @@ test('the selection buttons are off until the change is finished', async () => {
   await page.getByRole('checkbox', { name: 'Select linkding' }).check();
   const release = await hold(app, 'app:updateGraph');
   await page.getByRole('button', { name: 'Mark done' }).click();
+  await expect(page.getByRole('status')).toHaveText('Changing graph 1 of 1…');
   for (const name of ['Mark done', 'Set to do', 'Skip for now', 'Remove from my list']) {
     await expect(page.getByRole('button', { name })).toBeDisabled();
   }
   await release();
   await page.getByRole('checkbox', { name: 'Select linkding' }).check();
   await expect(page.getByRole('button', { name: 'Mark done' })).toBeEnabled();
+  await expect(page.getByRole('status')).toHaveCount(0);
   await app.close();
 });
 

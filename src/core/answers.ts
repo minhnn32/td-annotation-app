@@ -1,6 +1,8 @@
 import type { Graph, ScreenAnswer, Ync } from './types';
 
 export type Verdict = 'correct' | 'wrong' | 'cannot_verify';
+/** Screen -> the answer given to it in the graph called `from`. */
+export type Suggestions = Record<string, { answer: ScreenAnswer; from: string }>;
 
 export function screenToYnc(a?: ScreenAnswer): Ync | undefined {
   switch (a?.exists) {
@@ -35,15 +37,24 @@ export function progress(g: Graph): { done: number; total: number } {
   return { done: g.transitions.filter((_, i) => verdict(g, i)).length, total: g.transitions.length };
 }
 
-export function firstUnanswered(g: Graph): number | null {
-  const i = g.transitions.findIndex((_, i) => !verdict(g, i));
-  return i < 0 ? null : i;
+/** Transition indexes as the list shows them: grouped by source, sources in the order they first appear. */
+export function displayOrder(g: Graph): number[] {
+  const groups = new Map<string, number[]>();
+  g.transitions.forEach((t, i) => groups.set(t.origin, [...groups.get(t.origin) ?? [], i]));
+  return [...groups.values()].flat();
+}
+
+/** The next transition without a verdict, in the order shown and going round; null when there is no other one. */
+export function nextUnanswered(g: Graph, after: number | null = null): number | null {
+  const order = displayOrder(g);
+  const at = after === null ? -1 : order.indexOf(after);
+  return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find((i) => !verdict(g, i)) ?? null;
 }
 
 /** Answers the annotator gave to the same screens in other graphs of the site. */
-export function suggestScreens(g: Graph, others: Graph[]): Record<string, { answer: ScreenAnswer; from: string }> {
+export function suggestScreens(g: Graph, others: Graph[]): Suggestions {
   const open = new Set(g.transitions.flatMap((t) => [t.origin, t.destination]).filter((s) => !g.screens[s]?.exists));
-  const found: Record<string, { answer: ScreenAnswer; from: string }> = {};
+  const found: Suggestions = {};
   for (const other of others) {
     if (other.siteId !== g.siteId || other.fingerprint === g.fingerprint) continue;
     for (const screen of open) {

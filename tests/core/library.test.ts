@@ -126,6 +126,65 @@ describe('updateSite', () => {
   });
 });
 
+describe('answers', () => {
+  const answer = { actions: 'no', reasons: ['bad_label', 'bad_label'], note: 'n', correctedPath: [], updatedAt: '' };
+
+  it('saves a screen answer and starts the graph', () => {
+    const { lib, fp } = withShop();
+    lib.updateGraph(fp, { status: 'skipped', skipReason: 'long' });
+    expect(lib.answerScreen(fp, '/a', { exists: 'yes', granularity: 'too_broad', note: '' }))
+      .toEqual({ status: 'in_progress', skipReason: '' });
+    expect(new Store(dir).load().graphs[0]).toMatchObject({ status: 'in_progress', skipReason: '',
+      screens: { '/a': { exists: 'yes', granularity: 'too_broad', note: '' } } });
+  });
+
+  it('keeps a finished graph finished', () => {
+    const { lib, fp } = withShop();
+    lib.updateGraph(fp, { status: 'done' });
+    expect(lib.answerScreen(fp, '/a', { exists: 'yes', note: '' }).status).toBe('done');
+  });
+
+  it('keeps the unit only for a screen that exists, and reasons only for a no', () => {
+    const { lib, fp } = withShop();
+    lib.answerScreen(fp, '/a', { exists: 'redirect', granularity: 'correct', note: '' });
+    expect(lib.graph(fp).screens['/a']).toEqual({ exists: 'redirect', note: '' });
+    lib.answerTransition(fp, 0, answer);
+    expect(lib.graph(fp).answers[0]).toMatchObject({ actions: 'no', reasons: ['bad_label'], note: 'n' });
+    expect(Date.parse(lib.graph(fp).answers[0].updatedAt)).not.toBeNaN();
+    lib.answerTransition(fp, 0, { ...answer, actions: 'yes' });
+    expect(lib.graph(fp).answers[0].reasons).toEqual([]);
+  });
+
+  it('refuses what is not an answer, or not in the graph', () => {
+    const { lib, fp } = withShop();
+    const refused = [
+      () => lib.answerScreen(fp, '/zzz', { exists: 'yes', note: '' }),
+      () => lib.answerScreen(fp, '/a', { exists: 'maybe', note: '' }),
+      () => lib.answerScreen(fp, '/a', { exists: 'yes' }),
+      () => lib.answerScreen(fp, '/a', { exists: 'yes', granularity: 'x', note: '' }),
+      () => lib.answerScreen('nope', '/a', { note: '' }),
+      () => lib.answerTransition(fp, 1, answer),
+      () => lib.answerTransition(fp, 'length', answer),
+      () => lib.answerTransition(fp, 0, { ...answer, actions: 'maybe' }),
+      () => lib.answerTransition(fp, 0, { ...answer, reasons: ['x'] }),
+      () => lib.answerTransition(fp, 0, { ...answer, correctedPath: [{}] }),
+    ];
+    for (const call of refused) expect(call).toThrow();
+    expect(new Store(dir).load().graphs[0]).toMatchObject({ status: 'todo', screens: {}, answers: {} });
+  });
+
+  it('a view suggests answers from the other graphs in the list, not from removed ones', () => {
+    const { lib, fp } = withShop();
+    const [row] = lib.plan([{ relPath: 'two.json', text: JSON.stringify([transition('/a', '/new')]) }]);
+    lib.importRows([ask({ ...row, siteName: 'shop' })]);
+    lib.answerScreen(fp, '/a', { exists: 'yes', note: '' });
+    expect(lib.view(row.fingerprint)).toMatchObject({ graph: { name: 'two' }, site: { name: 'shop' },
+      suggestions: { '/a': { answer: { exists: 'yes', note: '' }, from: 'shop' } } });
+    lib.updateGraph(fp, { hidden: true });
+    expect(lib.view(row.fingerprint).suggestions).toEqual({});
+  });
+});
+
 describe('annotator and state', () => {
   it('trims and keeps the name, and refuses an empty one', () => {
     open().setAnnotator('  Aki ');

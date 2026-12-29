@@ -140,3 +140,19 @@ test('while importing, Import and Cancel are off', async () => {
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeDisabled();
   await app.close();
 });
+
+test('the Enter that confirms Japanese input stays in the field', async () => {
+  const { app, page } = await launchApp({ folder: FIXTURES });
+  await start(page);
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  const name = previewRow(page, 'shop.json').getByLabel('Name', { exact: true });
+  await name.focus();
+  const enter = (isComposing: boolean) => name.evaluate((input, composing) => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: composing }));
+  }, isComposing);
+  await enter(true);
+  await expect(name).toBeFocused();
+  await enter(false);
+  await expect(name).not.toBeFocused();
+  await app.close();
+});

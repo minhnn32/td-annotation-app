@@ -80,17 +80,6 @@ test('imported graphs are grouped by website, and importing again adds nothing',
   await app.close();
 });
 
-test('open shows the graph and Back returns', async () => {
-  const { app, page } = await launchApp({ folder: FIXTURES });
-  await start(page);
-  await importFixtures(page);
-  await graphRow(page, 'linkding').getByRole('button', { name: 'Open' }).click();
-  await expect(page.getByRole('heading', { name: 'linkding' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByRole('heading', { name: 'My graphs' })).toBeVisible();
-  await app.close();
-});
-
 test('skip with a reason, mark done, remove, restore, filter and search', async () => {
   const { app, page, dataDir } = await launchApp({ folder: FIXTURES });
   await start(page);

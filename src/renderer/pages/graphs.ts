@@ -1,6 +1,7 @@
 import type { AppState, GraphPatch, GraphSummary } from '../../shared/api';
 import type { GraphStatus, Site } from '../../core/types';
 import { attempt, button, h, plural, show } from '../dom';
+import { inListOrder } from '../graphOrder';
 import { editSiteDialog } from './editSite';
 
 type Filter = 'all' | GraphStatus | 'removed';
@@ -45,10 +46,16 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
     const chosen = state.graphs.filter((g) => selected.has(g.fingerprint));
     changing = true;
     renderSelection();
+    const status = h('p', { id: 'busy', role: 'status' });
+    document.getElementById('banner')!.append(status);
     try {
-      for (const g of chosen) await window.api.updateGraph(g.fingerprint, patch(g));
+      for (const [i, g] of chosen.entries()) {
+        status.textContent = `Changing graph ${i + 1} of ${chosen.length}…`;
+        await window.api.updateGraph(g.fingerprint, patch(g));
+      }
       selected.clear();
     } finally {
+      status.remove();
       changing = false;
       await reload();
     }
@@ -138,16 +145,12 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
     for (const fingerprint of selected) if (!visible.some((g) => g.fingerprint === fingerprint)) selected.delete(fingerprint);
     const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
     const groups = new Map<string, GraphSummary[]>();
-    for (const g of visible) groups.set(g.siteId, [...groups.get(g.siteId) ?? [], g]);
-    const sorted = [...groups].sort(([a], [b]) => {
-      const name = (id: string) => state.sites.find((s) => s.id === id)?.name ?? '';
-      return name(a).localeCompare(name(b));
-    });
+    for (const g of inListOrder(visible, state.sites)) groups.set(g.siteId, [...groups.get(g.siteId) ?? [], g]);
     const empty = !state.graphs.length
       ? 'You have no graphs yet. Use "Import folder" or "Import files" to add the diagrams you were given.'
       : 'No graphs to show here. Change "Show" or clear the search box.';
     list.replaceChildren(...(visible.length
-      ? sorted.map(([siteId, graphs]) => group(siteId, graphs))
+      ? [...groups].map(([siteId, graphs]) => group(siteId, graphs))
       : [h('p', { className: 'empty' }, empty)]));
     renderSelection();
     if (focused) document.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();

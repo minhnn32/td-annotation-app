@@ -155,6 +155,8 @@ export function importPreviewPage(preview: Preview, state: AppState, back: () =>
 
   /** Enter would press Import; in a field it goes to the next field instead. */
   const nextOnEnter = (event: KeyboardEvent): void => {
+    // this Enter only confirms Japanese input
+    if (event.isComposing) return;
     if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
     const fields = [...tableBox.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])')];

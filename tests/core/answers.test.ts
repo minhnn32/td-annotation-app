@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionsAsked, firstUnanswered, progress, screenToYnc, suggestScreens, verdict } from '../../src/core/answers';
+import { actionsAsked, displayOrder, nextUnanswered, progress, screenToYnc, suggestScreens, verdict } from '../../src/core/answers';
 import type { ScreenExists, Ync } from '../../src/core/types';
 import { actions, graph, screens, transition } from './make';
 
@@ -48,20 +48,31 @@ describe('verdict', () => {
   });
 });
 
-describe('progress and firstUnanswered', () => {
+describe('progress, displayOrder and nextUnanswered', () => {
+  // shown grouped by source: 0 and 2 (/a), then 1 and 3 (/b)
   const g = graph({
-    transitions: [transition('/a', '/b'), transition('/b', '/c'), transition('/a', '/x')],
+    transitions: [transition('/a', '/b'), transition('/b', '/c'), transition('/a', '/x'), transition('/b', '/a')],
     screens: screens({ '/a': 'yes', '/b': 'yes', '/x': 'error_page' }),
-    answers: { 0: actions('yes') },
   });
 
   it('counts the rows with a verdict', () => {
-    expect(progress(g)).toEqual({ done: 2, total: 3 });
-    expect(firstUnanswered(g)).toBe(1);
+    expect(progress(g)).toEqual({ done: 1, total: 4 });
   });
 
-  it('is null when all rows have one', () => {
-    expect(firstUnanswered(row('yes', 'yes', 'yes'))).toBeNull();
+  it('keeps the transitions of one source together, in the order they first appear', () => {
+    expect(displayOrder(g)).toEqual([0, 2, 1, 3]);
+  });
+
+  it('goes on in the order shown and starts again at the top', () => {
+    expect(nextUnanswered(g)).toBe(0);
+    expect(nextUnanswered(g, 0)).toBe(1);
+    expect(nextUnanswered(g, 1)).toBe(3);
+    expect(nextUnanswered(g, 3)).toBe(0);
+  });
+
+  it('is null when no other row is left', () => {
+    expect(nextUnanswered(row('yes', 'yes', 'yes'))).toBeNull();
+    expect(nextUnanswered(row(), 0)).toBeNull();
   });
 });
 

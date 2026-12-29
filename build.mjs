@@ -9,7 +9,8 @@ const targets = [
   { entry: 'src/main/main.ts', out: 'out/main/main.js', ...node },
   { entry: 'src/preload/app.ts', out: 'out/preload/app.js', ...sandboxed },
   { entry: 'src/site/preload.ts', out: 'out/site/preload.js', ...sandboxed },
-  { entry: 'src/renderer/main.ts', out: 'out/renderer/main.js', platform: 'browser', format: 'iife' },
+  { entry: 'src/renderer/main.ts', out: 'out/renderer/main.js', platform: 'browser', format: 'iife',
+    loader: { '.md': 'text' } },
 ];
 
 rmSync('out', { recursive: true, force: true });
