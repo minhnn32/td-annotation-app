@@ -58,6 +58,8 @@ class Run {
   private seen = '';
   /** The page before the last step. */
   private before = '';
+  /** The address the first page was loaded from. */
+  private firstLoaded = '';
   private stopped!: () => void;
   private readonly end = new Promise<void>((resolve) => { this.stopped = resolve; });
   private goOn: () => void = () => {};
@@ -70,12 +72,12 @@ class Run {
   }
 
   /** The first ending counts. */
-  finish(outcome: ReplayOutcome, message: string, reached = false): void {
+  finish(outcome: ReplayOutcome, message: string, is: 'reached' | 'unsure' | '' = ''): void {
     if (this.over) return;
     this.over = true;
     this.paused = false;
     this.message = message;
-    this.tell('ended', outcome === 'done' && this.several ? 'several' : outcome, reached);
+    this.tell('ended', outcome === 'done' && this.several ? 'several' : outcome, is);
     void this.page.ask({ do: 'clear' });
     this.page.watch(false);
     this.stopped();
@@ -105,7 +107,7 @@ class Run {
     for (let i = 0; i < steps.length; i++) {
       this.step = i + 1;
       if (steps[i].kind === 'fill') {
-        this.look();
+        await this.look();
         const fields = steps.slice(i).slice(0, steps.slice(i).findIndex((s) => s.kind !== 'fill') >>> 0);
         await this.handOver(fields.map(({ label }) => `"${label}"`).join(' and '));
         i += fields.length - 1;
@@ -120,9 +122,10 @@ class Run {
     const { page } = this;
     const what = `"${step.label}"`;
     this.say(step.kind === 'hover' ? `pointing at ${what}` : step.kind === 'submit' ? `pressing Enter in ${what}` : what);
-    const found = await this.find(step);
-    this.look();
-    if (found.idle) this.notes.push(`Step ${this.step - 1}: nothing changed on the page after the click.`);
+    let found = await this.find(step);
+    // what was found on another website in passing is gone
+    while (!await this.look()) found = await this.find(step);
+    if (found.idle) this.notes.push(`Step ${this.step - 1}: the app saw no change after the click.`);
     if (found.field && step.kind === 'click' && !step.recorded) return this.fail('needs_input', `fill in ${what} yourself`);
     if (isLast && this.job.sendsForm && found.form) {
       return this.fail('needs_input', `fill in the form yourself, then click ${what}`);
@@ -136,19 +139,22 @@ class Run {
     else if (step.kind === 'submit') page.pressEnter();
     else page.click(found.x, found.y);
     await this.reaction(step.kind !== 'hover');
-    if (!isLast) this.staysOnSite(this.step);
+    if (!isLast) await this.staysOnSite(this.step);
   }
 
-  /** Called when the next step is found or not: what the steps before have led to. */
-  private look(): void {
-    const { url, loginRedirect } = this.page.state();
+  /** Called when the next step is found or not: what the steps before have led to. False when the page
+   * has changed meanwhile, because it was on another website and came back. */
+  private async look(): Promise<boolean> {
+    const stayed = this.step === 1 || await this.staysOnSite(this.step - 1);
+    const { url, loginRedirect, loaded } = this.page.state();
     const { from, to } = this.job;
-    if (this.step > 1) this.staysOnSite(this.step - 1);
-    else if (from && !from.is(url)) {
+    if (this.step === 1) this.firstLoaded = loaded;
+    if (this.step === 1 && from && !from.is(url)) {
       this.notes.push(`The source ${from.screen} led to ${to!.shown(url)} instead.${loginRedirect ? ' You may have to log in first.' : ''}`);
     }
     this.before = url;
     if (this.seenAt === null && to?.reaches(url)) [this.seenAt, this.seen] = [this.step - 1, to.shown(url)];
+    return stayed;
   }
 
   /** Whether the website was left for another one since the last step. A source that is elsewhere itself is no news. */
@@ -158,10 +164,20 @@ class Run {
     const { origin, host } = new URL(url);
     return origin === this.job.origin || origin === new URL(this.before).origin ? null : `Step ${step} led to another website (${host})`;
   }
-  private staysOnSite(step: number): void {
-    const away = this.ledTo(step);
-    if (!away) return;
-    this.finish('stopped', away);
+
+  /** Another website is fine when the next step was recorded there, or when it sends the visitor back by itself: then false. */
+  private async staysOnSite(step: number): Promise<boolean> {
+    const isAway = (): boolean => this.ledTo(step) !== null && new URL(this.page.state().url).origin !== this.job.steps[step]?.on;
+    if (!isAway()) return true;
+    const until = this.now() + PATIENCE;
+    let url: string;
+    do {
+      ({ url } = this.page.state());
+      await this.settled();
+      // a sign-in can go through several websites
+    } while (isAway() && this.page.state().url !== url && this.now() < until);
+    if (!isAway()) return false;
+    this.finish('stopped', this.ledTo(step)!);
     throw OVER;
   }
 
@@ -177,7 +193,7 @@ class Run {
     } while (this.now() < until);
     if (last?.state === 'ready') return last;
 
-    this.look();
+    await this.look();
     if (this.seenAt) this.notes.push(`The destination was already reached at step ${this.seenAt}.`);
     const what = `"${step.label}"`;
     const texts = [step.label, step.recorded?.visibleText ?? '', step.recorded?.name ?? ''];
@@ -236,7 +252,7 @@ class Run {
 
   private async destination(): Promise<void> {
     const { to, name } = this.job;
-    if (!to) return this.finish('done', `${name} is ready`, true);
+    if (!to) return this.finish('done', `${name} is ready`, 'reached');
     this.message = `Waiting for ${to.screen}`;
     this.tell('running');
     const until = this.now() + PATIENCE;
@@ -249,24 +265,34 @@ class Run {
     this.finish('done', this.ledTo(this.step) ?? `All steps were done, but the page is ${to.shown(url)}, not ${to.screen}`);
   }
 
-  /** Whether the destination is still shown when it has loaded and nothing changes any more. */
+  /** Whether the destination is still shown when it has settled. */
   private async hasSettled(): Promise<boolean> {
+    await this.settled();
+    return this.job.to!.reaches(this.page.state().url);
+  }
+
+  /** Waits until the page has loaded and nothing changes any more. */
+  private async settled(): Promise<void> {
     const start = this.now();
     while (this.page.state().loading && this.now() - start < PATIENCE) await this.pause(50);
     await this.ask({ do: 'settle', clicked: false });
     while (this.now() - start < STAYS) await this.pause(50);
     await this.arrival();
-    return this.job.to!.reaches(this.page.state().url);
   }
 
   private arrived(to: NonNullable<ReplayJob['to']>): void {
-    const { url, status } = this.page.state();
-    if (status) return this.finish('done', `The page is ${to.shown(url)}, but the website answered ${status}`);
-    if (this.seenAt === 0) return this.finish('done', `The page was already on ${this.seen} before step 1: check yourself what the steps did`);
-    if (this.seenAt) {
-      return this.finish('done', `Already reached at step ${this.seenAt} of ${this.job.steps.length}: the later steps may be unneeded`);
+    const { url, status, loaded } = this.page.state();
+    // an app in a single page can be served with an error, which says nothing about the screens it shows later
+    const isLoaded = to.reaches(loaded) && loaded !== this.firstLoaded;
+    if (status && isLoaded) return this.finish('done', `The page is ${to.shown(url)}, but the website answered ${status}`);
+    if (this.seenAt === 0) {
+      return this.finish('done', `The page was already on ${this.seen} before step 1: check yourself what the steps did`, 'unsure');
     }
-    this.finish('done', 'Reached the destination', true);
+    if (this.seenAt) {
+      return this.finish('done', `Already reached at step ${this.seenAt} of ${this.job.steps.length}: the later steps may be unneeded`,
+        'unsure');
+    }
+    this.finish('done', 'Reached the destination', 'reached');
   }
 
   // ---- helpers ----
@@ -294,9 +320,10 @@ class Run {
     this.tell('running');
   }
 
-  private tell(state: ReplayProgress['state'], outcome: ReplayOutcome = this.several ? 'several' : 'done', reached = false): void {
+  private tell(state: ReplayProgress['state'], outcome: ReplayOutcome = this.several ? 'several' : 'done',
+    is: 'reached' | 'unsure' | '' = ''): void {
     this.report({ title: this.job.title, step: this.step, total: this.job.steps.length, outcome, message: this.message, state,
-      notes: [...this.notes], reached });
+      notes: [...this.notes], reached: is === 'reached', unsure: is === 'unsure' });
   }
 
   private pause(ms: number): Promise<void> {

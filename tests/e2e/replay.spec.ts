@@ -390,6 +390,9 @@ test('not reached: a source that redirects, a destination that sends away or ans
   await row(page, '→ /cart.html').last().click();
   await ends('The page was already on /cart.html before step 1');
   await expect(panel(page)).toContainText('The source /jump.html led to /cart.html instead.');
+  // the app only does not know
+  await expect(panel(page).locator('.unsure')).toBeVisible();
+  await expect(panel(page).locator('.failed')).toHaveCount(0);
   await app.close();
   await other.close();
 });
@@ -413,14 +416,15 @@ test('redrawn and pulsing elements are clicked, and only the control that is mea
   const { app, page, web } = await openOn(site, `<style>@keyframes pulse { to { transform: scale(1.4) } } #pulse { animation: pulse .17s linear infinite alternate }
       .card { position: relative; width: 300px; height: 90px; border: 1px solid } .card button { position: absolute; inset: 25px 90px }</style>
     <p id="again"></p><button id="pulse">Pulse</button><div role="link" aria-label="Red lamp" class="card"><button id="favourite">Favourite</button></div>
+    <a href="#" aria-label="Blue lamp" class="card" id="blue" style="display: block"><button id="heart"></button></a>
     <a href="/cart.html" id="end">End</a><script>
       const draw = () => { document.getElementById('again').innerHTML = '<a href="#" id="redrawn">Redrawn</a>'; };
       draw(); setInterval(draw, 400); sessionStorage.log = '';
       document.addEventListener('click', (e) => { sessionStorage.log += ' ' + (e.target.id || e.target.className); });</script>`,
-  [['Redrawn', 'Pulse', 'Red lamp', 'End']]);
+  [['Redrawn', 'Pulse', 'Red lamp', 'Blue lamp', 'End']]);
   await replay(page).click();
   await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 15_000 });
-  expect(await web.evaluate(() => sessionStorage.log)).toBe(' redrawn pulse card end');
+  expect(await web.evaluate(() => sessionStorage.log)).toBe(' redrawn pulse card blue end');
   await app.close();
 });
 
@@ -436,9 +440,9 @@ test('a screen that changes long after the click, a number that is another one n
   [['Next', 'Next']], { corrected });
   await replay(page).click();
   await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 15_000 });
-  await expect(panel(page)).not.toContainText('nothing changed');
+  await expect(panel(page)).not.toContainText('saw no change');
   await replay(page, 'your path').click();
-  await expect(panel(page)).toContainText('Step 3: nothing changed on the page after the click.', { timeout: 15_000 });
+  await expect(panel(page)).toContainText('Step 3: the app saw no change after the click.', { timeout: 15_000 });
   await expect(panel(page)).toContainText('✓ Reached the destination');
   // in a list the same number is meant, wherever it is now
   expect(await web.evaluate(() => sessionStorage.item)).toBe('1');
@@ -473,6 +477,41 @@ test("the website's own question is waited for", async ({ site }) => {
   const question = await asked;
   await expect(panel(page)).toContainText('If it shows a message, answer it', { timeout: 10_000 });
   await question.accept();
+  await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 10_000 });
+  await app.close();
+});
+
+test('a sign-in on another website is passed through', async ({ site }) => {
+  const other = await startSite();
+  site.pages['/page.html'] = `<a href="${other.url}/pass.html">By script</a> <a href="${other.url}/allow.html">Sign in</a>`;
+  other.pages['/pass.html'] = `<script>setTimeout(() => { location.href = '${site.url}/inventory.html'; }, 300);</script>`;
+  other.pages['/allow.html'] = `<a href="${site.url}/cart.html">Allow</a>`;
+  const signIn = [step(site, 'a:nth-of-type(9)', 'Sign in'), step(site, 'a:nth-of-type(9)', 'Allow', { url: `${other.url}/allow.html` })];
+  const { app, page } = await openShop(site, [{ name: 'shop', transitions: [move('/page.html', '/cart.html', ['By script', 'Cart'])],
+    answers: answers(signIn) }], { startStates: [{ name: 'Signed in', startUrl: '/page.html', steps: signIn }] });
+  await replay(page).click();
+  await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 10_000 });
+  await replay(page, 'your path').click();
+  await expect(panel(page)).toContainText('Replaying');
+  await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 10_000 });
+  await openStates(page);
+  await states(page).getByRole('button', { name: 'Run Signed in' }).click();
+  await expect(panel(page)).toContainText('✓ "Signed in" is ready', { timeout: 10_000 });
+  await app.close();
+  await other.close();
+});
+
+test('an app served as 404 reaches its screens, and a named link around an icon button is clicked', async ({ site }) => {
+  const { app, page } = await openShop(site, [{ name: 'shop', transitions: [move('/missing-app.html', '/screen', ['Basket'])] }]);
+  await expect(page.getByText('404 Not found')).toBeVisible();
+  // what such an app would draw on its 404 page
+  await app.evaluate(({ webContents }) => {
+    const wc = webContents.getAllWebContents().find((c) => c.getURL().startsWith('http'))!;
+    wc.on('dom-ready', () => void wc.executeJavaScript(`document.body.innerHTML = '<a aria-label="Basket" href="#">'
+      + '<button><svg width="30" height="30"></svg></button></a>'; document.querySelector('a').onclick = (e) => {
+      e.preventDefault(); history.pushState(null, '', '/screen'); }; 0`));
+  });
+  await replay(page).click();
   await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 10_000 });
   await app.close();
 });

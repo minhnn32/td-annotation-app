@@ -82,7 +82,7 @@ export class SiteView {
   readonly webContents: WebContents;
   /** What was last reported. */
   state: BrowserState = { url: '', title: '', loading: false, waiting: false, pageBefore: false, loginRedirect: false,
-    unchecked: false, canGoBack: false, canGoForward: false };
+    unchecked: false, canGoBack: false, canGoForward: false, loaded: '' };
   private readonly ses: Session;
   /** The page asked for, until it arrives. */
   private opening: string | null = null;
@@ -91,6 +91,7 @@ export class SiteView {
   private unchecked = false;
   private shown = '';
   private status: string | undefined;
+  private loaded = '';
   private error: { url: string; text: string; pageBefore: boolean } | undefined;
   /** Why the page being opened was refused. */
   private refused: string | undefined;
@@ -251,6 +252,7 @@ export class SiteView {
     });
     wc.on('did-navigate', (_event, url, code) => {
       this.status = code >= 400 ? `${code} ${sentence(STATUS_CODES[code] ?? 'Error')}` : undefined;
+      this.loaded = url;
       this.arrived(url, false);
     });
     wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
@@ -344,7 +346,7 @@ export class SiteView {
     const history = wc.navigationHistory;
     this.state = { url: this.error?.url ?? this.opening ?? this.shown, title: wc.getTitle(),
       loading: this.opening !== null || wc.isLoadingMainFrame(), waiting: this.opening !== null,
-      ...(this.status && !this.error && this.opening === null && { status: this.status }),
+      ...(this.status && !this.error && this.opening === null && { status: this.status }), loaded: this.loaded,
       ...(this.error && { error: this.error.text }), pageBefore: this.error?.pageBefore ?? false,
       unchecked: this.unchecked,
       loginRedirect: this.login === 'sent' && this.opening === null && !this.error,

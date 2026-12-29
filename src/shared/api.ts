@@ -39,6 +39,8 @@ export interface BrowserState {
   waiting: boolean;
   /** Set when the website answers with an error, for example "404 Not found". */
   status?: string;
+  /** The address the page was loaded from, to which the status belongs: a page can change its address without loading. */
+  loaded: string;
   /** Why the page could not be opened. */
   error?: string;
   /** With an error: the page before it is still there and can be shown with showPageBefore. */
@@ -99,7 +101,9 @@ export interface ReplayProgress { title: string; step: number; total: number; ou
   /** What to know besides, such as steps for which several elements fitted. */
   notes: string[];
   /** At the destination, or the starting state is ready. */
-  reached: boolean }
+  reached: boolean;
+  /** The destination is shown, but the app cannot tell whether the steps are right. */
+  unsure: boolean }
 
 interface AppMethods {
   getState(): Promise<AppState>;

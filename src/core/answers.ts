@@ -11,6 +11,20 @@ export const needsName = (step: Pick<Step, 'label'>): boolean => !/\p{L}/u.test(
 export const autoLabel = (step: Pick<Step, 'visibleText' | 'name' | 'role'>): string =>
   [step.visibleText, step.name, step.role].find((label) => !needsName({ label })) ?? 'element';
 
+const STATE = /\p{Nd}|\b(empty|none|unread|selected|checked|expanded|collapsed)\b|空|なし|未読|選択中/iu;
+const BRACKETS = /\s*(?:\([^()]*\)|（[^（）]*）|\[[^[\]]*\])/g;
+/** Not the comma in 1,000. */
+const COMMA = /(\s*(?:(?<!\d),|,(?!\d{3}(?!\d))|[、，])\s*)/;
+
+/** The name of an element without what it says of the present state, as in "Cart, 2 items"; empty when that is all. */
+export function suggestedName(name: string): string {
+  const [first, ...rest] = name.replace(BRACKETS, (part) => (STATE.test(part) ? '' : part)).split(COMMA);
+  // each comma is followed by its part
+  const kept = rest.map((text, i) => (STATE.test(rest[i | 1]) ? '' : text)).join('');
+  const label = (first + kept).trim();
+  return needsName({ label }) ? '' : label;
+}
+
 export function screenToYnc(a?: ScreenAnswer): Ync | undefined {
   switch (a?.exists) {
     case 'yes': return 'yes';

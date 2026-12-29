@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { actionsAsked, displayOrder, needsName, nextUnanswered, progress, screenToYnc, suggestScreens, verdict } from '../../src/core/answers';
+import { actionsAsked, displayOrder, needsName, nextUnanswered, progress, screenToYnc, suggestedName, suggestScreens,
+  verdict } from '../../src/core/answers';
 import type { ScreenExists, Ync } from '../../src/core/types';
 import { actions, graph, screens, transition } from './make';
 
@@ -110,5 +111,15 @@ describe('suggestScreens', () => {
   it('returns a copy', () => {
     suggestScreens(g, [other])['/a'].answer.note = 'changed';
     expect(other.screens['/a'].note).toBe('');
+  });
+});
+
+describe('suggestedName', () => {
+  it.each([
+    ['Cart, 2 items', 'Cart'], ['Cart, empty', 'Cart'], ['Cart (2)', 'Cart'], ['Messages (3 new), 3 unread', 'Messages'], ['Cart,2', 'Cart'],
+    ['カート、2点', 'カート'], ['カート（空）', 'カート'], ['Name, address and phone', 'Name, address and phone'], ['Help (opens a window)', 'Help (opens a window)'],
+    ['Close', 'Close'], ['Over 1,000 lamps', 'Over 1,000 lamps'], ['2 (empty)', ''], ['2', ''], ['', ''],
+  ])('%s gives "%s"', (name, suggested) => {
+    expect(suggestedName(name)).toBe(suggested);
   });
 });

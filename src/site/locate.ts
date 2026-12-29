@@ -144,6 +144,13 @@ function* pointsOf(e: Element): Generator<Point> {
   }
 }
 
+/** At least half of it. */
+function covers(inner: DOMRect, outer: DOMRect): boolean {
+  const width = Math.min(inner.right, outer.right) - Math.max(inner.left, outer.left);
+  const height = Math.min(inner.bottom, outer.bottom) - Math.max(inner.top, outer.top);
+  return Math.max(width, 0) * Math.max(height, 0) >= outer.width * outer.height / 2;
+}
+
 /** Whether a click there is one on the wanted element, and not on another control inside it. */
 function reaches(hit: Element, e: Element, control: Element): boolean {
   const path = pathOf(hit);
@@ -155,7 +162,9 @@ function reaches(hit: Element, e: Element, control: Element): boolean {
     const [name = ''] = namesOf(n);
     return readsTheSame(n, path[at]) && (!nameWithLetter(name) || name === namesOf(path[at])[0]);
   };
-  return !inside.length || (!matches(path[at], CONTROL) && inside.every(isAll));
+  // a button without a name can be all there is in a link that has one; a smaller one leaves room for a click beside it
+  const fills = (n: Element): boolean => !namesOf(n).length && readsTheSame(n, path[at]) && covers(boxOf(n), boxOf(path[at]));
+  return inside.every(matches(path[at], CONTROL) ? fills : isAll);
 }
 
 /** A place where a click reaches the element, or what is in its way. */

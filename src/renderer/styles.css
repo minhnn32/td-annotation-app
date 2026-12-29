@@ -230,7 +230,7 @@ button.record { color: var(--bad); }
 .replay[data-state=running], .replay[data-state=paused] { border-top: 3px solid var(--accent); background: #e9f0fb; }
 .replay[data-state=paused] { border-color: var(--warn-line); background: var(--warn-bg); }
 .record-status.failed { color: var(--bad); font-weight: 600; }
-.record-status.asks { color: var(--text); font-weight: 600; }
+.record-status.asks, .record-status.unsure { color: var(--text); font-weight: 600; }
 .paths { display: flex; flex-direction: column; gap: 3px; }
 .paths li > button { align-self: flex-start; }
 .record-status:empty { display: none; }

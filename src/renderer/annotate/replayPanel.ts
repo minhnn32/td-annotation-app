@@ -31,13 +31,14 @@ export function replayPanel(leave: () => Promise<boolean>, running: (on: boolean
     element.hidden = !progress;
     running(isLive());
     if (!progress) return;
-    const { state, reached, outcome } = progress;
+    const { state, reached, unsure, outcome } = progress;
     element.dataset.state = state;
     title.textContent = `${state === 'ended' ? 'Replayed' : 'Replaying'}: ${progress.title.toLowerCase()}`;
     const text = `${reached ? '✓ ' : ''}${progress.message}`;
     if (status.textContent !== text) status.textContent = text;
     status.classList.toggle('reached', reached);
-    status.classList.toggle('failed', state === 'ended' && !reached && outcome !== 'needs_input');
+    status.classList.toggle('failed', state === 'ended' && !reached && !unsure && outcome !== 'needs_input');
+    status.classList.toggle('unsure', unsure);
     status.classList.toggle('asks', outcome === 'needs_input');
     const wanted = state === 'running' ? [stopButton] : state === 'paused' ? [stopButton, continueButton] : [closeButton];
     if (wanted.some((b, i) => buttons.children[i] !== b) || buttons.children.length !== wanted.length) {

@@ -1,4 +1,4 @@
-import { autoLabel, needsName } from '../../core/answers';
+import { autoLabel, needsName, suggestedName } from '../../core/answers';
 import { resolveUrl } from '../../core/patterns';
 import type { Step, Transition } from '../../core/types';
 import type { ByHand, RecordedStep, RecordingState, RecordingWarning } from '../../shared/api';
@@ -159,9 +159,10 @@ export function recordBar(session: Session, cover: () => () => void,
     const number = h('span', { className: 'number' });
     const name = h('input', { value: nameOf(step), autocomplete: 'off', maxLength: 200, placeholder: 'Name it',
       oninput: () => { draft?.names.set(step.id, name.value); render(); } });
-    const use = button(`Use "${step.name}"`, () => {
-      draft?.names.set(step.id, step.name);
-      name.value = step.name;
+    const suggested = suggestedName(step.name);
+    const use = button(`Use "${suggested}"`, () => {
+      draft?.names.set(step.id, suggested);
+      name.value = suggested;
       render();
       name.focus();
     }, { title: 'The name in the code of the page. Use it only if a user would recognise the element by it.' });
@@ -181,7 +182,7 @@ export function recordBar(session: Session, cover: () => () => void,
       remove.setAttribute('aria-label', `Delete step ${n}`);
       rowElement.classList.toggle('nameless', missing);
       hint.hidden = !missing;
-      use.hidden = !missing || needsName({ label: step.name });
+      use.hidden = !missing || !suggested;
       // Edit names is about names only
       remove.hidden = draft?.mode === 'names';
     } };

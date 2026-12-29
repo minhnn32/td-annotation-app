@@ -14,7 +14,7 @@ const found = (over: Partial<Found> = {}): Found =>
 class FakePage implements ReplayPage {
   readonly done: string[] = [];
   readonly shown: BrowserState = { url: '', title: '', loading: false, waiting: false, pageBefore: false, loginRedirect: false,
-    unchecked: false, canGoBack: false, canGoForward: false };
+    unchecked: false, canGoBack: false, canGoForward: false, loaded: '' };
   asked: Promise<unknown> | null = null;
   watched = false;
   private label = '';
@@ -29,7 +29,7 @@ class FakePage implements ReplayPage {
   }
   private act(what: string): void {
     this.done.push(`${what} ${this.label}`);
-    if (this.links[this.label]) this.shown.url = `http://shop.test${this.links[this.label]}`;
+    if (this.links[this.label]) this.shown.url = new URL(this.links[this.label], 'http://shop.test').href;
   }
   click = (): void => this.act('click');
   hover = (): void => this.act('hover');
@@ -64,7 +64,7 @@ describe('Replay', () => {
 
   it('says where the steps ended instead', async () => {
     expect(await run(path(['Go']), new FakePage({ Go: '/x' }))).toMatchObject({ outcome: 'done', reached: false,
-      message: 'All steps were done, but the page is /x, not /b' });
+      message: 'All steps were done, but the page is /x, not /b', unsure: false });
   });
 
   it.each<[Partial<Found>, string, string]>([
@@ -168,6 +168,7 @@ describe('Replay', () => {
       message: 'The page was already on /b before step 1: check yourself what the steps did' });
     expect(end.notes).toContain('The source /a led to /b instead.');
 
+    expect(end.unsure).toBe(true);
     // the source is an example of the destination too
     const job = pathJob(site(), transition('/item?id=1', '/item?id={id}', { paths: [['Go']] }), 0);
     expect(await run(job, new FakePage({ Go: '/item?id=2' }))).toMatchObject({ reached: false, notes: [],
@@ -175,7 +176,7 @@ describe('Replay', () => {
   });
 
   it('says at which step the destination was reached already', async () => {
-    expect(await run(path(['Go', 'Menu', 'More']), new FakePage({ Go: '/b' }))).toMatchObject({ outcome: 'done', reached: false,
+    expect(await run(path(['Go', 'Menu', 'More']), new FakePage({ Go: '/b' }))).toMatchObject({ outcome: 'done', reached: false, unsure: true,
       message: 'Already reached at step 1 of 3: the later steps may be unneeded' });
     const end = await run(path(['Go', 'Menu']), new FakePage({ Go: '/b' }, { Menu: { state: 'missing' } }));
     expect(end).toMatchObject({ outcome: 'not_found', notes: ['The destination was already reached at step 1.'] });
@@ -193,7 +194,7 @@ describe('Replay', () => {
     page.click = () => { click(); setTimeout(() => { page.shown.url = 'http://shop.test/login'; }, 400); };
     expect(await run(path(['Go']), page)).toMatchObject({ reached: false, message: 'All steps were done, but the page is /login, not /b' });
     const broken = new FakePage({ Go: '/b' });
-    broken.click = () => { click.call(broken); Object.assign(broken.shown, { url: 'http://shop.test/b', status: '404 Not found' }); };
+    broken.click = () => { click.call(broken); Object.assign(broken.shown, { url: 'http://shop.test/b', loaded: 'http://shop.test/b', status: '404 Not found' }); };
     expect(await run(path(['Go']), broken)).toMatchObject({ outcome: 'done', reached: false,
       message: 'The page is /b, but the website answered 404 Not found' });
   });
@@ -207,6 +208,52 @@ describe('Replay', () => {
     expect(await run(path(['Go']), away(new FakePage({})))).toMatchObject({ outcome: 'done', message: 'Step 1 led to another website (x.com)' });
   });
 
+  it('goes through another website when a script sends the visitor back', async () => {
+    const page = new FakePage({ Go: '/b' });
+    const click = page.click;
+    page.click = () => {
+      click();
+      if (page.done.at(-1) !== 'click Sign in') return;
+      page.shown.url = 'https://login.test/pass';
+      setTimeout(() => { page.shown.url = 'http://shop.test/in'; }, 300);
+    };
+    expect(await run(path(['Sign in', 'Go']), page)).toMatchObject({ reached: true, message: 'Reached the destination' });
+  });
+
+  it('goes on with steps that were recorded on another website, in a path and in a starting state', async () => {
+    const there = 'https://login.test/form';
+    const links = { 'Sign in': there, Allow: '/b' };
+    const steps = [step('Sign in'), step('Allow', { url: there })];
+    expect(await run(correctedJob(site(), transition(), steps), new FakePage(links))).toMatchObject({ reached: true });
+
+    const state = [step('Sign in'), step('User', { kind: 'fill', url: there }), step('Allow', { url: there }), step('Add')];
+    const page = new FakePage(links);
+    const ended = replay.start(startStateJob(site({ startStates: [{ name: 'In', startUrl: '/', steps: state }] }), 'In'), page);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(last()).toMatchObject({ state: 'paused' });
+    replay.resume();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await ended;
+    expect(last()).toMatchObject({ reached: true, message: '"In" is ready' });
+
+    // but not when it was recorded elsewhere
+    const lost = [step('Sign in'), step('Allow', { url: 'https://other.test/' })];
+    expect(await run(correctedJob(site(), transition(), lost), new FakePage(links)))
+      .toMatchObject({ outcome: 'stopped', message: 'Step 1 led to another website (login.test)' });
+  });
+
+  it('an error status counts only for a destination that was loaded itself', async () => {
+    const page = new FakePage({ Go: '/b' });
+    page.open = async (url) => { Object.assign(page.shown, { url, loaded: url, status: '404 Not found' }); };
+    expect(await run(path(['Go']), page)).toMatchObject({ reached: true, message: 'Reached the destination' });
+    // the first page is an example of the destination too
+    const job = pathJob(site(), transition('/item?id=1', '/item?id={id}', { paths: [['Go']] }), 0);
+    const items = new FakePage({ Go: '/item?id=2' });
+    items.open = page.open.bind(page);
+    items.state = () => ({ ...page.shown, url: items.shown.url || page.shown.url });
+    expect(await run(job, items)).toMatchObject({ unsure: true, message: expect.stringContaining('was already on /item?id=1') });
+  });
+
   it('gives a page time to react to a click, and says when it did not', async () => {
     const page = new FakePage({ Go: '/b' }, { Go: { idle: true } });
     const ended = replay.start(path(['Next', 'Go']), page);
@@ -214,7 +261,7 @@ describe('Replay', () => {
     expect(page.done).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(10_000);
     await ended;
-    expect(last()).toMatchObject({ outcome: 'done', reached: true, notes: ['Step 1: nothing changed on the page after the click.'] });
+    expect(last()).toMatchObject({ outcome: 'done', reached: true, notes: ['Step 1: the app saw no change after the click.'] });
   });
 
   it.each(['2', 'Remove (2)', 'Cart, empty'])('says that %s may depend on the state of the website', async (label) => {

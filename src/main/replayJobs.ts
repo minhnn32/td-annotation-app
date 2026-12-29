@@ -3,7 +3,9 @@ import { matches, pathOnSite, resolveUrl } from '../core/patterns';
 import type { Site, Step, StepKind, Transition } from '../core/types';
 import type { Wanted } from '../shared/api';
 
-export interface ReplayStep { kind: StepKind; label: string; recorded?: Wanted['recorded'] }
+export interface ReplayStep { kind: StepKind; label: string; recorded?: Wanted['recorded'];
+  /** The website it was recorded on, which can be another one, such as a sign-in page. */
+  on?: string }
 
 export interface ReplayJob {
   title: string;
@@ -30,8 +32,8 @@ export interface ReplayJob {
 const HOVER = 'ホバー';
 const FORM = '正常系入力';
 
-const recordedStep = ({ kind, label, selector, name, visibleText }: Step): ReplayStep =>
-  ({ kind, label, recorded: { selector, name, visibleText } });
+const recordedStep = ({ kind, label, selector, name, visibleText, url }: Step): ReplayStep =>
+  ({ kind, label, recorded: { selector, name, visibleText }, ...(URL.canParse(url) && { on: new URL(url).origin }) });
 
 function between(site: Site, t: Transition): Pick<ReplayJob, 'url' | 'origin' | 'from' | 'to' | 'name'> {
   const url = resolveUrl(site, t.origin);

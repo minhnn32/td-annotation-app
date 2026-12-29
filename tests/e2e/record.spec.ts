@@ -131,7 +131,7 @@ test('names: hidden ones are only suggested, and a number needs a name', async (
   await expect(nameOf(page, 1)).toHaveValue('');
   await expect(inBar(page, 'Save path')).toBeDisabled();
   await expect(bar(page)).toContainText('Step 1 needs a name');
-  await inBar(page, 'Use "Cart, empty"').click();
+  await inBar(page, 'Use "Cart"').click();
   await expect(inBar(page, 'Save path')).toBeEnabled();
   await nameOf(page, 1).fill('42');
   await expect(inBar(page, 'Save path')).toBeDisabled();
@@ -622,5 +622,16 @@ test('a wrapper with a pointer cursor gives its name to what is inside, and is a
   await inBar(page, 'Use "Settings"').click();
   await inBar(page, 'Save path').click();
   await expect.poll(() => stored(dataDir)).toMatchObject([{ label: 'Settings', name: 'Settings', selector: '#gear' }, { selector: '#calm' }]);
+  await quit(app);
+});
+
+test('an icon button inside a named link is asked about by the name of the link', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, `<a href="#gone" aria-label="Delete all" id="d"><button><svg width="30" height="30"></svg></button></a>
+    <button onclick="document.title = 'clicked'">Go</button>`, 'no');
+  await web.locator('#d svg').click();
+  await web.getByRole('button', { name: 'Go' }).click();
+  await expect(web).toHaveTitle('clicked');
+  expect(await shown(page)).toEqual(['Click: Go']);
+  await expect(web).toHaveURL(`${site.url}/page.html`);
   await quit(app);
 });
