@@ -4,6 +4,10 @@ const PLACEHOLDER = /\{[^{}]+\}/;
 
 export const isPattern = (p: string): boolean => PLACEHOLDER.test(p);
 
+export function isWebAddress(url: unknown): url is string {
+  return typeof url === 'string' && URL.canParse(url) && ['http:', 'https:'].includes(new URL(url).protocol);
+}
+
 function decode(s: string): string {
   try {
     return decodeURI(s);

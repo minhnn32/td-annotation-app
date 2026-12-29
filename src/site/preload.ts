@@ -1,9 +1,13 @@
 // Runs in every page of the website, apart from the page's own scripts, which cannot see or call it.
 import { ipcRenderer } from 'electron';
-import { SITE_LINK } from '../shared/api';
+import { SITE_GUARD, SITE_HOVER, SITE_LINK, SITE_STEP } from '../shared/api';
+import { startRecorder } from './recorder';
 
-// tells a page the annotator went to from one the website sent them to
-window.addEventListener('click', (event) => {
-  const link = event.composedPath().find((e) => e instanceof HTMLAnchorElement);
-  if (event.isTrusted && link?.href) ipcRenderer.send(SITE_LINK, link.href);
-}, true);
+// always on: the guard must work without recording, and the main process takes steps only while recording
+const hover = startRecorder({
+  step: (step) => ipcRenderer.send(SITE_STEP, step),
+  // tells a page the annotator went to from one the website sent them to
+  link: (url) => ipcRenderer.send(SITE_LINK, url),
+  allow: (name) => ipcRenderer.sendSync(SITE_GUARD, name) === true,
+});
+ipcRenderer.on(SITE_HOVER, hover);

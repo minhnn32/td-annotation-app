@@ -1,7 +1,7 @@
 // The bridge between the window and the main process: window.api, built by src/preload/app.ts.
 import type { Suggestions } from '../core/answers';
 import type { ImportRow } from '../core/importPlan';
-import type { Graph, GraphStatus, ScreenAnswer, Site, TransitionAnswer } from '../core/types';
+import type { Graph, GraphStatus, ScreenAnswer, Site, Step, TransitionAnswer } from '../core/types';
 import type { ShortcutId } from './shortcuts';
 
 /** What the graph list needs to know about a graph; the transitions stay in the main process. */
@@ -49,6 +49,18 @@ export interface BrowserState {
   canGoForward: boolean;
 }
 
+/** An action on the website, as its preload reports it: untrusted, and never with the text typed into a field. */
+export interface SiteStep extends Omit<Step, 'label'> {
+  /** The accessible name, which can be hidden from view. */
+  name: string }
+/** The label is the visible text, so it can be missing or useless; `suggestion` is a hidden name, to be confirmed. */
+export interface RecordedStep extends Step { id: number; suggestion: string }
+/** Ways to another page that are not actions on the page. */
+export type RecordingWarning = 'address' | 'back' | 'forward' | 'reload';
+export interface RecordingState { active: boolean; steps: RecordedStep[]; warnings: RecordingWarning[];
+  /** The steps led to the destination, and it is the page shown. */
+  reached: boolean }
+
 interface AppMethods {
   getState(): Promise<AppState>;
   setAnnotator(name: string): Promise<void>;
@@ -79,6 +91,15 @@ interface BrowserMethods {
   setBounds(rect: Rect | null): Promise<void>;
 }
 
+interface RecordingMethods {
+  /** Opens the source of a transition; recording is on from the moment that page arrives. */
+  start(fingerprint: string, index: number): Promise<void>;
+  stop(): Promise<void>;
+  /** Adds a hover over the element under the pointer. */
+  addHover(): Promise<void>;
+  removeStep(id: number): Promise<void>;
+}
+
 export interface Api extends AppMethods {
   /** Saves before the window closes: returns only when everything is written, with what could not be. */
   saveNow(calls: SaveCall[]): SaveFailure[];
@@ -88,6 +109,7 @@ export interface Api extends AppMethods {
     /** A shortcut pressed while the website has the keyboard. */
     onShortcut(listener: (id: ShortcutId) => void): () => void;
   };
+  recording: RecordingMethods & { onChange(listener: (state: RecordingState) => void): () => void };
 }
 
 /** Method name -> IPC channel; the preload and the main process both go by these lists. */
@@ -101,9 +123,19 @@ export const BROWSER_CHANNELS: Record<keyof BrowserMethods, string> = {
   useSite: 'browser:useSite', open: 'browser:open', back: 'browser:back', forward: 'browser:forward',
   reload: 'browser:reload', showPageBefore: 'browser:showPageBefore', resetSite: 'browser:resetSite', setBounds: 'browser:setBounds',
 };
+export const RECORDING_CHANNELS: Record<keyof RecordingMethods, string> = {
+  start: 'recording:start', stop: 'recording:stop', addHover: 'recording:addHover', removeStep: 'recording:removeStep',
+};
 export const SAVE_NOW = 'app:saveNow';
 /** Sent by the website's preload: the address of a link that was clicked. */
 export const SITE_LINK = 'site:link';
+/** Sent by the website's preload: a SiteStep. */
+export const SITE_STEP = 'site:step';
+/** Asked by the website's preload, which waits for the answer: may the element with this name be clicked? */
+export const SITE_GUARD = 'site:guard';
+/** Sent to the website's preload: report the element under the pointer. */
+export const SITE_HOVER = 'site:hover';
 /** Sent by the main process. */
 export const BROWSER_STATE = 'browser:state';
 export const BROWSER_SHORTCUT = 'browser:shortcut';
+export const RECORDING_CHANGE = 'recording:change';

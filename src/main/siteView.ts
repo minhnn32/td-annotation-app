@@ -1,7 +1,8 @@
 import { STATUS_CODES } from 'node:http';
 import { join } from 'node:path';
 import { session, WebContentsView, type DownloadItem, type Event, type LoadURLOptions, type Session, type WebContents } from 'electron';
-import { SITE_LINK, type BrowserState } from '../shared/api';
+import { isWebAddress } from '../core/patterns';
+import { SITE_GUARD, SITE_HOVER, SITE_LINK, SITE_STEP, type BrowserState } from '../shared/api';
 import { shortcutOf, type ShortcutId } from '../shared/shortcuts';
 
 const ABORTED = -3;
@@ -28,10 +29,6 @@ const REASONS: Record<string, string> = {
   ERR_EMPTY_RESPONSE: 'The website closed the connection without an answer.',
   ERR_CONNECTION_RESET: 'The website closed the connection without an answer.',
 };
-
-export function isWebAddress(url: unknown): url is string {
-  return typeof url === 'string' && URL.canParse(url) && ['http:', 'https:'].includes(new URL(url).protocol);
-}
 
 const prepared = new WeakSet<Session>();
 
@@ -64,6 +61,12 @@ type Login = 'expected' | 'sent' | null;
 export interface SiteViewEvents {
   state(state: BrowserState): void;
   shortcut(id: ShortcutId): void;
+  /** What the website's preload says was done on the page: not checked yet. */
+  step(data: unknown): void;
+  /** Another page is shown, by loading it or inside the page before it. */
+  arrived(url: string, inPage: boolean): void;
+  /** Asks the annotator before something with this name is clicked. */
+  allow(name: string): Promise<boolean>;
   /** The page closed itself: this view is of no more use. */
   gone(url: string): void;
 }
@@ -75,6 +78,8 @@ export class SiteView {
   private readonly ses: Session;
   /** The page asked for, until it arrives. */
   private opening: string | null = null;
+  /** Whether the page shown is being left for another one, so that it can no longer be the page asked for. */
+  private leaving = false;
   private shown = '';
   private status: string | undefined;
   private error: { url: string; text: string; pageBefore: boolean } | undefined;
@@ -111,6 +116,7 @@ export class SiteView {
     if (!isWebAddress(url)) throw new Error('only http and https addresses can be opened');
     // an earlier page that is still loading must not arrive after this one
     this.opening = null;
+    this.leaving = false;
     this.webContents.stop();
     this.aimAt(url);
     this.started(url);
@@ -130,6 +136,11 @@ export class SiteView {
     this.webContents.reload();
   }
 
+  /** Makes the page report the element under the pointer as a step. */
+  hover(): void {
+    this.webContents.send(SITE_HOVER);
+  }
+
   showPageBefore(): void {
     if (this.error?.pageBefore) this.error = undefined;
     this.report();
@@ -139,6 +150,7 @@ export class SiteView {
     this.check++;
     this.shown = '';
     this.opening = null;
+    this.leaving = false;
     this.status = undefined;
     this.login = null;
     this.error = { url, text, pageBefore: false };
@@ -187,6 +199,12 @@ export class SiteView {
   private watch(): void {
     const wc = this.webContents;
     wc.ipc.on(SITE_LINK, (_event, url: unknown) => { if (isWebAddress(url)) this.aimAt(url); });
+    wc.ipc.on(SITE_STEP, (_event, data: unknown) => this.on.step(data));
+    wc.ipc.on(SITE_GUARD, (event, name: unknown) => {
+      // the page waits until the answer is set
+      if (typeof name !== 'string' || name.length > 200) event.returnValue = false;
+      else this.on.allow(name).then((yes) => { event.returnValue = yes; }, () => { event.returnValue = false; });
+    });
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       const id = shortcutOf({ code: input.code, ctrl: input.control || input.meta, shift: input.shift, alt: input.alt,
@@ -197,15 +215,22 @@ export class SiteView {
     });
 
     wc.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument) this.started(url);
+      if (!isMainFrame || isSameDocument) return;
+      this.started(url);
+      this.leaving = true;
     });
     wc.on('did-navigate', (_event, url, code) => {
       this.status = code >= 400 ? `${code} ${sentence(STATUS_CODES[code] ?? 'Error')}` : undefined;
-      this.arrived(url);
+      this.arrived(url, false);
     });
     wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (!isMainFrame) return;
-      this.arrived(url);
+      if (this.leaving) {
+        // the old page changes its own address; the page asked for is still on its way
+        this.shown = url;
+        return;
+      }
+      this.arrived(url, true);
       this.checkLogin();
     });
     wc.on('dom-ready', () => this.checkLogin());
@@ -247,7 +272,7 @@ export class SiteView {
     this.report();
   }
 
-  private arrived(url: string): void {
+  private arrived(url: string, inPage: boolean): void {
     this.check++;
     // away from the page chosen: coming back there later is no longer the annotator's choice
     this.chosen = pageOf(url) === this.aim;
@@ -256,12 +281,15 @@ export class SiteView {
     this.login = null;
     this.shown = url;
     this.opening = null;
+    this.leaving = false;
     this.report();
+    this.on.arrived(url, inPage);
   }
 
   /** The page before it is still there: showing it as if it were the answer would mislead. */
   private notArrived(url: string, text: string): void {
     this.opening = null;
+    this.leaving = false;
     this.error = { url, text, pageBefore: this.shown !== '' };
     this.report();
   }

@@ -1,8 +1,11 @@
-import type { Graph, ScreenAnswer, Ync } from './types';
+import type { Graph, ScreenAnswer, Step, Ync } from './types';
 
 export type Verdict = 'correct' | 'wrong' | 'cannot_verify';
 /** Screen -> the answer given to it in the graph called `from`. */
 export type Suggestions = Record<string, { answer: ScreenAnswer; from: string }>;
+
+/** A label without a single letter ("", "2", "×") does not tell a user which element is meant. */
+export const needsName = (step: Pick<Step, 'label'>): boolean => !/\p{L}/u.test(step.label);
 
 export function screenToYnc(a?: ScreenAnswer): Ync | undefined {
   switch (a?.exists) {

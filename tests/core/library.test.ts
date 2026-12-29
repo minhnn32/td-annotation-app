@@ -155,6 +155,23 @@ describe('answers', () => {
     expect(lib.graph(fp).answers[0].reasons).toEqual([]);
   });
 
+  const step = { label: 'Cart', kind: 'click', role: 'link', selector: '#cart', visibleText: '2', url: 'http://shop.test/a' };
+
+  it('saves a corrected path next to the graph, and only the known parts of a step', () => {
+    const { lib, fp } = withShop();
+    const before = structuredClone(lib.graph(fp).transitions);
+    lib.answerTransition(fp, 0, { ...answer, actions: undefined, correctedPath: [{ ...step, value: 'typed' }] });
+    const saved = new Store(dir).load().graphs[0];
+    expect(saved.answers[0].correctedPath).toEqual([step]);
+    expect(saved.answers[0].actions).toBeUndefined();
+    expect(saved.transitions).toEqual(before);
+  });
+
+  it.each([{ label: '2' }, { label: '' }, { kind: 'eval' }, { url: 'file:///x' }, { selector: '' }])('refuses a step with %j', (over) => {
+    const { lib, fp } = withShop();
+    expect(() => lib.answerTransition(fp, 0, { ...answer, correctedPath: [{ ...step, ...over }] })).toThrow();
+  });
+
   it('refuses what is not an answer, or not in the graph', () => {
     const { lib, fp } = withShop();
     const refused = [

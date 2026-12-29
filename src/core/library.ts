@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { AppState, GraphSummary, GraphView, ImportOutcome, SavedStatus } from '../shared/api';
-import { progress, suggestScreens } from './answers';
+import { needsName, progress, suggestScreens } from './answers';
 import { planImport, type ImportFile, type ImportRow } from './importPlan';
 import { normaliseAddress, rowProblem } from './importRules';
+import { isWebAddress } from './patterns';
 import type { Store } from './store';
-import type { Granularity, Graph, GraphStatus, Reason, ScreenAnswer, ScreenExists, Site, Step, TransitionAnswer, Ync } from './types';
+import type { Granularity, Graph, GraphStatus, Reason, ScreenAnswer, ScreenExists, Site, Step, StepKind, TransitionAnswer, Ync } from './types';
 
 const STATUSES: GraphStatus[] = ['todo', 'in_progress', 'done', 'skipped'];
 
@@ -12,6 +13,8 @@ const EXISTS: ScreenExists[] = ['yes', 'error_page', 'redirect', 'cannot_access'
 const GRANULARITY: Granularity[] = ['correct', 'too_broad', 'too_narrow'];
 const YNC: Ync[] = ['yes', 'no', 'cannot_verify'];
 const REASONS: Reason[] = ['wrong_step', 'missing_step', 'unneeded_step', 'bad_label', 'no_path'];
+
+export const STEP_KINDS: StepKind[] = ['click', 'hover', 'fill', 'submit'];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string';
@@ -24,8 +27,9 @@ const PATCH: Record<string, (v: unknown) => boolean> = {
   name: isName,
 };
 
-const isStep = (v: unknown): boolean =>
-  isObject(v) && ['label', 'kind', 'role', 'selector', 'visibleText', 'url'].every((k) => isText(v[k]));
+const isStep = (v: unknown): v is Step =>
+  isObject(v) && ['label', 'role', 'visibleText'].every((k) => isText(v[k])) && isName(v.selector) && isWebAddress(v.url)
+  && STEP_KINDS.includes(v.kind as StepKind) && !needsName(v as unknown as Step);
 const isOneOf = (list: string[], v: unknown): boolean => v === undefined || (isText(v) && list.includes(v));
 const isStartState = (v: unknown): boolean =>
   isObject(v) && isText(v.name) && isText(v.startUrl) && Array.isArray(v.steps) && v.steps.every(isStep);
@@ -105,7 +109,8 @@ export class Library {
     }
     const { actions, reasons, note, correctedPath } = answer as unknown as TransitionAnswer;
     const saved: TransitionAnswer = { reasons: actions === 'no' ? [...new Set(reasons)] : [], note,
-      correctedPath: correctedPath as Step[], updatedAt: new Date().toISOString() };
+      correctedPath: correctedPath.map(({ label, kind, role, selector, visibleText, url }) =>
+        ({ label, kind, role, selector, visibleText, url })), updatedAt: new Date().toISOString() };
     if (actions) saved.actions = actions;
     return this.saveAnswer(graph, { answers: { ...graph.answers, [index as number]: saved } });
   }

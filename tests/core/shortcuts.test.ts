@@ -10,6 +10,7 @@ describe('shortcutOf', () => {
       .map((code) => shortcutOf(key(code)))).toEqual(['source-yes', 'source-no', 'source-unsure', 'destination-yes',
       'destination-no', 'destination-unsure', 'actions-yes', 'actions-no', 'actions-unsure', 'next', 'next']);
     expect(shortcutOf(key('Enter', { shift: true }))).toBe('next-graph');
+    expect(shortcutOf(key('KeyH'))).toBe('add-hover');
   });
 
   it('leaves other keys alone', () => {

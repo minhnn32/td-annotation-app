@@ -5,7 +5,8 @@ export type Reason = 'wrong_step' | 'missing_step' | 'unneeded_step' | 'bad_labe
 export type GraphStatus = 'todo' | 'in_progress' | 'done' | 'skipped';
 export interface Transition { role: string; origin: string; destination: string; relation: string; label: string;
   provenance: string; paths: string[][]; evidence: string[]; cause: string; [extra: string]: unknown }
-export interface Step { label: string; kind: 'click' | 'hover' | 'fill' | 'submit'; role: string; selector: string;
+export type StepKind = 'click' | 'hover' | 'fill' | 'submit';
+export interface Step { label: string; kind: StepKind; role: string; selector: string;
   visibleText: string; url: string }          // url = page the step was done on; fill never carries the typed text
 export interface ScreenAnswer { exists?: ScreenExists; granularity?: Granularity; note: string }
 export interface TransitionAnswer { actions?: Ync; reasons: Reason[]; note: string; correctedPath: Step[]; updatedAt: string }

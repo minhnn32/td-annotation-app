@@ -195,3 +195,33 @@ kbd { font: inherit; border: 1px solid #b9bbb6; border-radius: 4px; padding: 0 5
 .http-status { flex: none; color: var(--bad); font-weight: 600; }
 .lost { max-height: 200px; overflow: auto; }
 .lost li { padding: 4px 0; overflow-wrap: anywhere; }
+
+/* ---- recording ---- */
+.record-bar { flex: none; border-top: 1px solid var(--line); padding: 5px 8px; display: flex; flex-direction: column; gap: 5px; }
+.record-bar[data-mode=opening], .record-bar[data-mode=recording] { border-top: 3px solid #d0271d; background: #fdeceb; }
+.record-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 27px; }
+.record-title { white-space: nowrap; }
+[data-mode=recording] .record-title { color: var(--bad); }
+[data-mode=recording] .record-title::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px;
+  border-radius: 50%; background: #d0271d; animation: blink 1.2s ease-in-out infinite alternate; }
+@keyframes blink { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .record-title::before { animation: none !important; } }
+.record-status { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.record-status.reached { color: var(--good); font-weight: 600; }
+.record-head .problem { flex: none; }
+.record-head .buttons { flex: none; flex-wrap: nowrap; }
+button.record { color: var(--bad); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; max-height: 128px; overflow: auto; }
+.steps li { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 2px 4px 2px 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.steps li.nameless { background: var(--warn-bg); border-color: var(--warn-line); }
+.steps .number { font-weight: 700; }
+.steps .kind { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.steps input { field-sizing: content; min-width: 76px; max-width: 260px; }
+.steps li .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps li button { flex: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.steps li button[title^=Delete] { border: 0; background: none; padding: 2px 5px; }
+.record-warning { margin: 0; padding: 3px 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 6px; }
+.your-path { flex-wrap: wrap; }
+.your-path .path { flex: 1 1 0; }
+.your-path .choices { flex: 1 0 100%; padding-left: 142px; }

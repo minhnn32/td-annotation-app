@@ -1,15 +1,7 @@
-import { expect, test as base, type ElectronApplication, type Page } from '@playwright/test';
-import type { Graph } from '../../src/core/types';
+import { expect } from '@playwright/test';
 import { startSite, type TestSite } from '../site/server';
-import { graphRow, launchApp, move, pressInSite, seed, sitePage, storedGraph } from './helpers';
-
-const test = base.extend<{ site: TestSite }>({
-  site: async ({}, use) => {
-    const site = await startSite();
-    await use(site);
-    await site.close();
-  },
-});
+import { address, answer, graphRow, launchApp, move, openShop as open, pressInSite, row, seed, sitePage, siteVisible, storedGraph,
+  test, type Seeded } from './helpers';
 
 const SHOP = [
   move('/inventory.html', '/cart.html', ['Cart']),
@@ -18,21 +10,8 @@ const SHOP = [
   move('/checkout.html', '/cart.html'),
 ];
 
-type Seeded = Partial<Graph> & Pick<Graph, 'name' | 'transitions'>;
-async function openShop(site: TestSite, graphs: Seeded[] = [{ name: 'shop', transitions: SHOP }], extra = {}) {
-  const dataDir = seed(site.url, graphs, extra);
-  const { app, page } = await launchApp({ dataDir });
-  await graphRow(page, graphs[0].name).getByRole('button', { name: 'Open' }).click();
-  return { app, page, dataDir, web: await sitePage(app, page) };
-}
-
-const answer = (page: Page, question: string, choice: string) =>
-  page.getByRole('group', { name: question }).getByRole('button', { name: choice, exact: true });
-const row = (page: Page, text: string) => page.getByRole('navigation', { name: 'Transitions' }).getByRole('button', { name: text });
-const address = (page: Page) => page.getByLabel('Address');
-/** Whether the website is drawn, which the app's page cannot tell. */
-const siteVisible = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>
-  BrowserWindow.getAllWindows()[0].contentView.children.at(-1)!.getVisible());
+const openShop = (site: TestSite, graphs: Seeded[] = [{ name: 'shop', transitions: SHOP }], extra = {}) =>
+  open(site, graphs, extra);
 
 test('selecting opens the source, and an answer about a screen counts everywhere', async ({ site }) => {
   const { app, page, web, dataDir } = await openShop(site);

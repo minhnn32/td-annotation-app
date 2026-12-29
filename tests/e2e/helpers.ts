@@ -1,8 +1,9 @@
-import { _electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { _electron, expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Graph, Site, Transition } from '../../src/core/types';
+import { startSite, type TestSite } from '../site/server';
 
 export const FIXTURES = resolve(__dirname, '../fixtures/graphs');
 
@@ -10,12 +11,14 @@ export const tempDir = (): string => mkdtempSync(join(tmpdir(), 'tda-e2e-'));
 
 export interface Launched { app: ElectronApplication; page: Page; dataDir: string }
 
-/** `folder` or `files` is what the next "Import folder" / "Import files" dialog returns. */
-export async function launchApp({ dataDir = tempDir(), folder, files }:
-  { dataDir?: string; folder?: string; files?: string[] } = {}): Promise<Launched> {
+/** `folder` or `files` is what the next "Import folder" / "Import files" dialog returns; `confirm` answers the guard. */
+export async function launchApp({ dataDir = tempDir(), folder, files, confirm }:
+  { dataDir?: string; folder?: string; files?: string[]; confirm?: 'yes' | 'no' } = {}): Promise<Launched> {
   const env = { ...process.env, TDA_DATA_DIR: dataDir } as Record<string, string>;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.TDA_TEST_DIALOG_PATHS;
+  delete env.TDA_TEST_CONFIRM;
+  if (confirm) env.TDA_TEST_CONFIRM = confirm;
   const chosen = folder ? [folder] : files;
   if (chosen) env.TDA_TEST_DIALOG_PATHS = JSON.stringify(chosen);
   const app = await _electron.launch({ args: ['--no-sandbox', resolve(__dirname, '../..')], env });
@@ -102,3 +105,29 @@ export async function pressInSite(app: ElectronApplication, keyCode: string, mod
     site.sendInputEvent({ type: 'keyUp', ...input });
   }, { keyCode, modifiers });
 }
+
+/** With the shop website running. */
+export const test = base.extend<{ site: TestSite }>({
+  site: async ({}, use) => {
+    const site = await startSite();
+    await use(site);
+    await site.close();
+  },
+});
+
+export type Seeded = Partial<Graph> & Pick<Graph, 'name' | 'transitions'>;
+export async function openShop(site: TestSite, graphs: Seeded[], extra = {}, confirm?: 'yes' | 'no') {
+  const dataDir = seed(site.url, graphs, extra);
+  const { app, page } = await launchApp({ dataDir, confirm });
+  await graphRow(page, graphs[0].name).getByRole('button', { name: 'Open' }).click();
+  return { app, page, dataDir, web: await sitePage(app, page) };
+}
+
+export const answer = (page: Page, question: string, choice: string) =>
+  page.getByRole('group', { name: question }).getByRole('button', { name: choice, exact: true });
+export const row = (page: Page, text: string) => page.getByRole('navigation', { name: 'Transitions' }).getByRole('button', { name: text });
+export const address = (page: Page) => page.getByLabel('Address');
+
+/** Whether the website is drawn, which the app's page cannot tell. */
+export const siteVisible = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>
+  BrowserWindow.getAllWindows()[0].contentView.children.at(-1)!.getVisible());

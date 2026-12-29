@@ -8,6 +8,7 @@ import { confirmDialog, notSavedDialog } from '../annotate/confirm';
 import { divider } from '../annotate/divider';
 import { graphView } from '../annotate/graphView';
 import { helpPanel } from '../annotate/help';
+import { recordBar } from '../annotate/recordBar';
 import { Session } from '../annotate/session';
 import { siteArea } from '../annotate/siteArea';
 import { transitionList } from '../annotate/transitionList';
@@ -47,11 +48,17 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   };
 
   const select = (i: number): void => {
+    // at once whenever possible, so that of several quick clicks the last one counts
+    if (i === selected || !recorder.unsaved()) return showTransition(i);
+    void recorder.leave().then((go) => { if (go) showTransition(i); });
+  };
+  const showTransition = (i: number): void => {
     void session.flush();
     selected = i;
     list.select(i);
     drawing.select(i);
     card.select(i);
+    recorder.select(i);
     renderHead();
     openScreen(graph.transitions[i].origin);
   };
@@ -61,7 +68,9 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   };
 
   /** Leaves only when everything is saved; otherwise the message about it stays. */
-  const leaveTo = (where: () => void) => async (): Promise<void> => { if (await session.flush()) where(); };
+  const leaveTo = (where: () => void) => async (): Promise<void> => {
+    if (await recorder.leave() && await session.flush()) where();
+  };
   const goHome = leaveTo(go.home);
   const goNext = leaveTo(go.nextGraph);
 
@@ -75,8 +84,21 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
       await window.api.updateSite(site);
       session.site = site;
       card.render();
+      recorder.render();
     }),
+    editNames: () => void recorder.editNames(),
+    recordAgain: () => recorder.record(),
+    deletePath: () => void deletePath(selected!),
   });
+
+  const deletePath = async (i: number): Promise<void> => {
+    const uncover = area.cover();
+    const agreed = await confirmDialog('Delete your path?', 'The path you recorded for this transition is deleted. '
+      + 'The path of the diagram and your answers stay.', 'Delete');
+    uncover();
+    // it may be open under Edit names
+    if (agreed && await recorder.leave()) void session.setTransition(i, { correctedPath: [] });
+  };
 
   const count = h('span', { className: 'count' });
   const bar = h('progress', { 'aria-label': 'Answered transitions' });
@@ -160,6 +182,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   // ---- right column ----
   const area = siteArea((rect) => void browser.setBounds(rect),
     { retry: openUrl, showPageBefore: () => void attempt(() => browser.showPageBefore()) });
+  const recorder = recordBar(session, area.cover);
   const reset = async (): Promise<void> => {
     const uncover = area.cover();
     const agreed = await confirmDialog(`Reset ${session.site.name}?`, 'This logs you out of the website and deletes its '
@@ -185,6 +208,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
     if (help || document.querySelector('dialog[open]')) return;
     if (id === 'next') return next();
     if (id === 'next-graph') return void goNext();
+    if (id === 'add-hover') return recorder.addHover();
     if (selected === null) return;
     const [question, answer] = id.split('-') as ['source' | 'destination' | 'actions', 'yes' | 'no' | 'unsure'];
     const value = answer === 'unsure' ? 'cannot_verify' : answer;
@@ -202,9 +226,14 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   const saveBeforeClosing = (event: BeforeUnloadEvent): void => {
     const calls = session.unsaved();
     const failures = window.api.saveNow(calls);
-    if (!failures.length || closeAnyway) return;
+    if (closeAnyway || (!failures.length && !recorder.unsaved())) return;
     event.preventDefault();
     if (document.querySelector('dialog[open]')) return;
+    if (recorder.unsaved()) {
+      // closing comes back here for the answers
+      void recorder.leave().then((go) => { if (go) window.close(); });
+      return;
+    }
     const uncover = area.cover();
     void notSavedDialog(failures.map(({ call, reason }) => {
       const [method, , item] = calls[call];
@@ -219,7 +248,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   };
 
   show(h('div', { className: 'annotate' }, left, divider(left, area.cover),
-    h('div', { className: 'site' }, siteBar.element, siteBar.login, area.element)));
+    h('div', { className: 'site' }, siteBar.element, siteBar.login, area.element, recorder.element)));
   window.addEventListener('keydown', onKey);
   window.addEventListener('beforeunload', saveBeforeClosing);
   const ended = [browser.onState(onState), browser.onShortcut(run)];
@@ -232,6 +261,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('beforeunload', saveBeforeClosing);
     for (const end of ended) end();
+    recorder.destroy();
     drawing.destroy();
     area.destroy();
   };

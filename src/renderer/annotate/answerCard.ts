@@ -4,14 +4,15 @@ import type { Granularity, Reason, ScreenExists, Ync } from '../../core/types';
 import type { BrowserState } from '../../shared/api';
 import { button, h, plural } from '../dom';
 import type { Session } from './session';
-import { EXISTS, pathText, REASON, relationOf, screenAnswerText, UNIT, YNC } from './words';
+import { EXISTS, pathText, REASON, relationOf, screenAnswerText, stepsText, UNIT, YNC } from './words';
 
 export type End = 'source' | 'destination';
 const TITLE: Record<End, string> = { source: 'Source', destination: 'Destination' };
 const KEYS = { source: ['Ctrl+1', 'Ctrl+2', 'Ctrl+3'], destination: ['Ctrl+4', 'Ctrl+5', 'Ctrl+6'],
   actions: ['Ctrl+7', 'Ctrl+8', 'Ctrl+9'] };
 
-export interface AnswerCardActions { open(screen: string): void; useAsExample(screen: string, path: string): void }
+export interface AnswerCardActions { open(screen: string): void; useAsExample(screen: string, path: string): void;
+  editNames(): void; recordAgain(): void; deletePath(): void }
 
 /** The questions about one transition. An answer about a screen is the same in every transition that uses it. */
 export function answerCard(session: Session, actions: AnswerCardActions) {
@@ -124,11 +125,18 @@ export function answerCard(session: Session, actions: AnswerCardActions) {
     const relation = h('span', { className: 'relation' }, relationOf(t));
     const line = (label: string, ...content: (Node | string)[]) => h('li', {},
       h('span', { className: 'label' }, label), h('span', { className: 'path' }, ...content));
+    const yours = session.transition(selected).correctedPath;
     return h('ul', { className: 'paths', 'aria-label': 'Paths' }, ...(t.paths.length
       ? t.paths.map((path, k) => line(t.paths.length > 1 ? `Path ${k + 1}` : 'Path', relation.cloneNode(true),
         ` ${pathText(path)}`))
       : [line('Path', h('span', { className: 'muted' }, 'No path recorded. '), relation,
-        t.label ? ` "${t.label}"` : h('span', { className: 'muted' }, ' without a label'))]));
+        t.label ? ` "${t.label}"` : h('span', { className: 'muted' }, ' without a label'))]),
+    yours.length > 0 && h('li', { className: 'your-path' },
+      h('span', { className: 'label' }, 'Your path'), h('span', { className: 'path' }, stepsText(yours)),
+      h('span', { className: 'choices' },
+        button('Edit names', actions.editNames, { 'data-key': 'path names' }),
+        button('Record again', actions.recordAgain, { 'data-key': 'path again' }),
+        button('Delete', actions.deletePath, { 'data-key': 'path delete', 'aria-label': 'Delete your path' }))));
   };
 
   const actionsPart = (): HTMLElement => {

@@ -1,8 +1,10 @@
-// The IPC handlers behind window.api.browser, and where the website view sits in the window.
-import type { BrowserWindow } from 'electron';
+// The IPC handlers behind window.api.browser and window.api.recording, and where the website view sits in the window.
+import { app, dialog, type BrowserWindow } from 'electron';
 import type { Library } from '../core/library';
-import { BROWSER_CHANNELS, BROWSER_SHORTCUT, BROWSER_STATE, type Rect } from '../shared/api';
+import { isWebAddress, matches, pathOnSite, resolveUrl } from '../core/patterns';
+import { BROWSER_CHANNELS, BROWSER_SHORTCUT, BROWSER_STATE, RECORDING_CHANGE, RECORDING_CHANNELS, type Rect } from '../shared/api';
 import { handle } from './ipc';
+import { Recording, toSiteStep } from './recording';
 import { siteSession, SiteView } from './siteView';
 
 function toRect(value: unknown): Rect | null {
@@ -12,10 +14,23 @@ function toRect(value: unknown): Rect | null {
   return { x, y, width, height };
 }
 
+/** The website waits meanwhile; it stays visible, so that the annotator sees what it is about. */
+async function mayClick(win: BrowserWindow, name: string): Promise<boolean> {
+  const forTest = process.env.TDA_TEST_CONFIRM;
+  if (forTest && !app.isPackaged) return forTest === 'yes';
+  const { response } = await dialog.showMessageBox(win, { type: 'warning', title: 'Before you click', noLink: true,
+    message: `Click "${name}" on the website?`,
+    detail: 'This may delete, buy or send something, or log you out.',
+    buttons: ['Cancel', 'Click it'], defaultId: 0, cancelId: 0 });
+  return response === 1;
+}
+
 export function registerSiteIpc(win: BrowserWindow, library: Library): void {
   let current: { siteId: string; site: SiteView } | null = null;
   let bounds: Rect | null = null;
   let resetting: Promise<unknown> = Promise.resolve();
+
+  const recording = new Recording((state) => { if (!win.isDestroyed()) win.webContents.send(RECORDING_CHANGE, state); });
 
   const place = (): void => {
     if (!current) return;
@@ -45,6 +60,12 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
     drop();
     const site = new SiteView(siteId, {
       state: (state) => { if (!win.isDestroyed()) win.webContents.send(BROWSER_STATE, state); },
+      step: (data) => {
+        const step = toSiteStep(data);
+        if (step) recording.add(step);
+      },
+      arrived: (url, inPage) => recording.arrived(url, inPage),
+      allow: (name) => mayClick(win, name),
       gone: (url) => {
         // not inside the event of the page that is just going away
         setImmediate(() => {
@@ -71,14 +92,20 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
   };
 
   handle(win, BROWSER_CHANNELS, {
-    useSite: (siteId) => (siteId === null ? drop() : use(library.site(siteId).id)),
+    useSite: (siteId) => {
+      const id = siteId === null ? null : library.site(siteId).id;
+      if (current?.siteId !== id) recording.stop();
+      if (id === null) drop();
+      else use(id);
+    },
     open: async (url) => {
+      if (isWebAddress(url)) recording.warn('address');
       await resetting;
       await view().open(url as string);
     },
-    back: () => view().back(),
-    forward: () => view().forward(),
-    reload: () => view().reload(),
+    back: () => { recording.warn('back'); view().back(); },
+    forward: () => { recording.warn('forward'); view().forward(); },
+    reload: () => { recording.warn('reload'); view().reload(); },
     showPageBefore: () => view().showPageBefore(),
     resetSite: async (siteId) => {
       const { id } = library.site(siteId);
@@ -95,5 +122,30 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
       bounds = toRect(rect);
       place();
     },
+  });
+
+  handle(win, RECORDING_CHANNELS, {
+    start: async (fingerprint, index) => {
+      const graph = library.graph(fingerprint);
+      const transition = graph.transitions[index as number];
+      if (!Number.isInteger(index) || !transition) throw new Error('that transition is not in this graph');
+      const site = library.site(graph.siteId);
+      if (current?.siteId !== site.id) throw new Error('the website of this graph is not open');
+      const source = resolveUrl(site, transition.origin);
+      if (!source) throw new Error(`no example page is known for ${transition.origin}`);
+      await resetting;
+      recording.prepare((url) => {
+        const path = pathOnSite(site, url);
+        return path !== null && matches(transition.destination, path);
+      });
+      await view().open(source);
+      if (recording.waiting) {
+        recording.stop();
+        throw new Error('the source page did not open');
+      }
+    },
+    stop: () => recording.stop(),
+    addHover: () => view().hover(),
+    removeStep: (id) => recording.removeStep(id),
   });
 }

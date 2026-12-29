@@ -33,6 +33,30 @@ const LOGIN = page('Login', `<h1>Login</h1><form method="post" action="/login">
 <p><label>User name <input name="user"></label></p><p><label>Password <input name="password" type="password"></label></p>
 <button>Login</button></form>`);
 
+/** Behaves like a React app: one page, elements replaced on every click, and events that go no further. */
+const APP = `<style>.hidden { position: absolute; clip-path: inset(50%) }</style>
+<div id="root"></div><script>
+  const root = document.getElementById('root');
+  const draw = () => {
+    root.innerHTML = '<button aria-label="Cart, empty" data-view="cart"><svg width="20" height="20"><rect width="20" height="20"/></svg></button>'
+      + '<button data-menu>More<span class="hidden"> options</span><span style="opacity:0"> now</span></button>'
+      + (root.dataset.open ? '<ul><li><a data-view="orders">Orders</a></li><li><a data-view="help">Help</a></li></ul>' : '')
+      + '<p>' + location.pathname + '</p>';
+  };
+  // the menu opens as soon as the pointer goes down, and everything is drawn again
+  window.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('[data-menu]')) { root.dataset.open = '1'; draw(); }
+    if (e.target.dataset.view === 'orders') e.target.textContent = 'Loading';
+  }, true);
+  root.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const to = e.target.closest('[data-view]');
+    if (to) { history.pushState(null, '', '/app/' + to.dataset.view); delete root.dataset.open; }
+    draw();
+  });
+  draw();
+</script>`;
+
 const cookies = (req: IncomingMessage): Record<string, string> => Object.fromEntries(
   (req.headers.cookie ?? '').split('; ').filter(Boolean).map((c) => c.split('=') as [string, string]));
 
@@ -104,6 +128,22 @@ export async function startSite(port = 0): Promise<TestSite> {
         <button onclick="setTimeout(() => { location.href = '/'; }, 50)">Save</button>
         <button onclick="window.close()">Close</button>
         <button onclick="document.body.append(Object.assign(document.createElement('iframe'), { src: 'shopapp://frame' }))">Frame</button>`);
+      case '/form.html': return html('Forms', `<form action="/search.html"><label for="q">Search for</label> <input id="q" name="q">
+        <button>Find</button></form><p><textarea aria-label="Comment"></textarea></p>
+        <div contenteditable="true" aria-label="Story" style="border: 1px solid">Once</div>
+        <label><input type="checkbox" id="terms"> I agree</label>`);
+      case '/selectors.html': return html('Selectors', `<button id="radix-:r1:">Generated</button>
+        <ul><li><a href="/selectors.html?q=lamps&amp;page=2">Next</a></li><li><a href="#top">Top</a> <a href="#top">Top again</a></li></ul>
+        <button data-test="buy-1">Tested</button> <label><input type="radio" name="size" value="s"> Small</label>
+        <label><input type="radio" name="size" value="m"> Medium</label><shop-chat></shop-chat>
+        <script>document.querySelector('shop-chat').attachShadow({ mode: 'open' }).innerHTML = '<p><button>Chat</button></p>';</script>`);
+      case '/guard.html': return html('Guard', `<form method="post" action="/delete"><input name="why" aria-label="Why">
+        <button>Delete account</button></form><p><a href="/deleted.html">ログアウト</a> <a href="/sent.html">Payment</a></p>
+        <button onclick="document.title = 'clicked'">Remove</button>`);
+      case '/leaving.html': return html('Leaving', `<a href="/slow-empty" onclick="setTimeout(() => history.replaceState(null, '', '?left'), 100)">
+        Nothing</a> <a href="/slow.html" onclick="setTimeout(() => history.replaceState(null, '', '?left'), 100)">Slow</a>`);
+      case '/app.html': return html('App', APP);
+      case '/slow-empty': await new Promise<void>((resolve) => { slow.push(resolve); }); return void res.writeHead(204).end();
       case '/slow.html':
         await new Promise<void>((resolve) => { slow.push(resolve); });
         return html('Slow page', '');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionsAsked, displayOrder, nextUnanswered, progress, screenToYnc, suggestScreens, verdict } from '../../src/core/answers';
+import { actionsAsked, displayOrder, needsName, nextUnanswered, progress, screenToYnc, suggestScreens, verdict } from '../../src/core/answers';
 import type { ScreenExists, Ync } from '../../src/core/types';
 import { actions, graph, screens, transition } from './make';
 
@@ -16,6 +16,15 @@ describe('screenToYnc', () => {
     expect([of('yes'), of('error_page'), of('redirect'), of('cannot_access')]).toEqual(['yes', 'no', 'no', 'cannot_verify']);
     expect(screenToYnc(undefined)).toBeUndefined();
     expect(screenToYnc({ note: 'x' })).toBeUndefined();
+  });
+});
+
+describe('needsName', () => {
+  it.each(['', '  ', '2', '12 / 30', '$29.99', '×', '☰', '🛒 2', '２'])('%j is not a name', (label) => {
+    expect(needsName({ label })).toBe(true);
+  });
+  it.each(['Cart', 'カート', 'Cart 2', 'A', '4K'])('%j is a name', (label) => {
+    expect(needsName({ label })).toBe(false);
   });
 });
 
