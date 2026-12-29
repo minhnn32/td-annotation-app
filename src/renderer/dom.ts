@@ -31,15 +31,17 @@ export function show(...nodes: Node[]): void {
   (app.querySelector<HTMLElement>('[autofocus]') ?? app.querySelector<HTMLElement>('h1'))?.focus();
 }
 
+/** The message of an error, without what Electron puts in front of it. */
+export const reasonOf = (e: unknown): string =>
+  String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+
 /** Runs an action; when it fails, says so at the top of the window instead of failing silently. */
 export async function attempt(action: () => Promise<void>): Promise<void> {
   document.getElementById('error')?.remove();
   try {
     await action();
   } catch (e) {
-    const reason = String(e instanceof Error ? e.message : e)
-      .replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
     document.getElementById('banner')!.append(
-      h('p', { id: 'error', role: 'alert' }, `That did not work: ${reason}. Please try again.`));
+      h('p', { id: 'error', role: 'alert' }, `That did not work: ${reasonOf(e)}. Please try again.`));
   }
 }

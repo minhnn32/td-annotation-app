@@ -14,13 +14,16 @@ export function normaliseAddress(text: string): string | null {
   }
 }
 
+/** Not a mistake, only something still to type: the preview shows it quietly. */
+export const ADDRESS_NEEDED = 'address needed';
+
 /** Why a row of the import preview cannot be imported, with what to do about it; null when it can. */
 export function rowProblem(row: { name: string; siteName: string; baseUrl: string }, taken: Set<string>): string | null {
   const name = row.name.trim();
   if (!name) return 'type a name for this graph';
   if (taken.has(name)) return `another graph is already called "${name}": type a different name`;
   if (!row.siteName.trim()) return "type the website's name";
-  if (!row.baseUrl.trim()) return "address needed: type the website's address, for example http://localhost:3000";
+  if (!row.baseUrl.trim()) return ADDRESS_NEEDED;
   if (!normaliseAddress(row.baseUrl)) return 'the address must start with http:// or https://, without a user name';
   return null;
 }

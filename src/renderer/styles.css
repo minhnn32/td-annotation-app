@@ -42,6 +42,7 @@ header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; jus
 details { border-bottom: 1px solid var(--line); }
 summary { padding: 8px 12px; cursor: pointer; background: #eeeeea; overflow-wrap: anywhere; }
 summary .muted { margin-left: 16px; }
+summary button { margin-left: 16px; padding: 0 10px; }
 ul { list-style: none; margin: 0; padding: 0; }
 .graph-list li { display: grid; align-items: center; gap: 12px; padding: 6px 12px 6px 24px;
   grid-template-columns: 16px minmax(0, 2fr) 110px minmax(80px, 1fr) 64px minmax(0, 1.2fr) 64px; }
@@ -57,7 +58,7 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 dialog { border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: 420px; }
 dialog::backdrop { background: rgb(0 0 0 / .35); }
 dialog label { display: block; margin-bottom: 4px; }
-dialog input { width: 100%; }
+dialog input { width: 100%; margin-bottom: 8px; }
 
 .preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .table-box { min-height: 0; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
@@ -71,8 +72,9 @@ th:nth-child(2) { width: 17%; }
 th:nth-child(3) { width: 15%; }
 th:nth-child(4) { width: 11%; }
 th:nth-child(5) { width: 18%; }
-th:nth-child(6) { width: 64px; }
-.result.problem { color: var(--bad); }
+th:nth-child(6) { width: 108px; }
+.problem { color: var(--bad); }
+.result.warning { background: var(--warn-bg); }
 
 .outcomes { flex: 0 1 auto; min-height: 0; overflow: auto; background: var(--panel); border: 1px solid var(--line);
   border-radius: 8px; }

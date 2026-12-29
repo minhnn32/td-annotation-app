@@ -1,6 +1,7 @@
 import type { AppState, GraphPatch, GraphSummary } from '../../shared/api';
 import type { GraphStatus, Site } from '../../core/types';
 import { attempt, button, h, plural, show } from '../dom';
+import { editSiteDialog } from './editSite';
 
 type Filter = 'all' | GraphStatus | 'removed';
 const STATUS: Record<GraphStatus, string> = { todo: 'to do', in_progress: 'in progress', done: 'done', skipped: 'skipped' };
@@ -34,13 +35,22 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
     });
   };
 
-  const change = (patch: GraphPatch) => attempt(async () => {
+  let changing = false;
+  const reload = async () => {
+    state = await window.api.getState();
+    render();
+  };
+
+  const change = (patch: (g: GraphSummary) => GraphPatch) => attempt(async () => {
+    const chosen = state.graphs.filter((g) => selected.has(g.fingerprint));
+    changing = true;
+    renderSelection();
     try {
-      for (const fingerprint of selected) await window.api.updateGraph(fingerprint, patch);
+      for (const g of chosen) await window.api.updateGraph(g.fingerprint, patch(g));
       selected.clear();
     } finally {
-      state = await window.api.getState();
-      render();
+      changing = false;
+      await reload();
     }
   });
 
@@ -51,7 +61,7 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
         onsubmit: (event: Event) => {
           event.preventDefault();
           dialog.close();
-          void change({ status: 'skipped', skipReason: reason.value.trim() });
+          void change(() => ({ status: 'skipped', skipReason: reason.value.trim() }));
         },
       },
         h('h2', {}, `Skip ${plural(selected.size, 'graph')} for now`),
@@ -90,7 +100,9 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
     },
       h('summary', {},
         h('strong', {}, site?.name ?? 'Unknown website'),
-        h('span', { className: 'muted' }, site?.baseUrl ?? 'its address is missing from the saved data')),
+        h('span', { className: 'muted' }, site?.baseUrl ?? 'its address is missing from the saved data'),
+        site && button('Edit', () => editSiteDialog(site, () => attempt(reload)),
+          { 'aria-label': `Edit website ${site.name}`, 'data-key': `site-${site.id}` })),
       h('ul', {}, ...graphs.map(row)));
     return details;
   };
@@ -108,15 +120,16 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
         renderList();
       },
     });
-    const act = (text: string, run: () => void) => button(text, run, { disabled: !selected.size });
+    const act = (text: string, run: () => void) => button(text, run, { disabled: changing || !selected.size });
     selectionBar.replaceChildren(
       all,
       h('label', { htmlFor: 'select-all' }, selected.size ? `${selected.size} selected:` : 'select several:'),
       ...(view.filter === 'removed'
-        ? [act('Restore', () => void change({ hidden: false }))]
-        : [act('Mark done', () => void change({ status: 'done' })),
+        ? [act('Restore', () => void change(() => ({ hidden: false })))]
+        : [act('Mark done', () => void change(() => ({ status: 'done' }))),
+          act('Set to do', () => void change((g) => ({ status: g.started ? 'in_progress' : 'todo', skipReason: '' }))),
           act('Skip for now', skipDialog),
-          act('Remove from my list', () => void change({ hidden: true }))]));
+          act('Remove from my list', () => void change(() => ({ hidden: true })))]));
   };
 
   const renderList = (): void => {

@@ -1,19 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FIXTURES, graphRow, launchApp, previewRow, start, tempDir } from './helpers';
-
-/** Imports the fixture folder with one address for each website. */
-async function importFixtures(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Import folder' }).click();
-  await previewRow(page, 'shop.json').getByLabel('Address').fill('http://shop.test');
-  await previewRow(page, 'linkding.json').getByLabel('Address').fill('http://links.test');
-  await page.getByRole('button', { name: /^Import \d+ graphs?$/ }).click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'shop-haiku-5.5.json' })).toContainText('imported');
-  await expect(page.getByRole('listitem').filter({ hasText: 'v2/shop.json' })).toContainText('you did not tick it');
-  await expect(page.getByText('3 graphs added to your list, 4 files left out.')).toBeVisible();
-  await page.getByRole('button', { name: 'Go to My graphs' }).click();
-}
+import { FIXTURES, graphRow, importFixtures, launchApp, previewRow, start, tempDir } from './helpers';
 
 test('the name is asked once and remembered after a restart', async () => {
   const first = await launchApp();

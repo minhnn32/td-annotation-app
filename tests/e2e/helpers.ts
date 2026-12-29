@@ -1,5 +1,5 @@
 import { _electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -35,3 +35,35 @@ export const previewRow = (page: Page, file: string): Locator =>
 /** The row of the graph list for one graph. */
 export const graphRow = (page: Page, name: string): Locator =>
   page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+
+/** Imports the fixture folder with one address for each website. */
+export async function importFixtures(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Import folder' }).click();
+  await previewRow(page, 'shop.json').getByLabel('Address').fill('http://shop.test');
+  await previewRow(page, 'linkding.json').getByLabel('Address').fill('http://links.test');
+  await page.getByRole('button', { name: /^Import \d+ graphs?$/ }).click();
+  await page.getByRole('button', { name: 'Go to My graphs' }).click();
+}
+
+const json = (...path: string[]) => JSON.parse(readFileSync(join(...path), 'utf8'));
+
+/** For each stored graph the website it was saved under, as "name address". */
+export function storedWebsites(dataDir: string): Record<string, string> {
+  const sites = new Map<string, string>(
+    json(dataDir, 'sites.json').map((s: { id: string; name: string; baseUrl: string }) => [s.id, `${s.name} ${s.baseUrl}`]));
+  return Object.fromEntries(readdirSync(join(dataDir, 'graphs')).filter((f) => f.endsWith('.json'))
+    .map((f) => json(dataDir, 'graphs', f)).map((g) => [g.name, sites.get(g.siteId)]));
+}
+
+/** Makes the main process hold back one method of window.api until release() is called. */
+export async function hold(app: ElectronApplication, channel: string): Promise<() => Promise<void>> {
+  await app.evaluate(({ ipcMain }, name) => {
+    ipcMain.removeHandler(name);
+    ipcMain.handle(name, () => new Promise((resolve) => {
+      (globalThis as { release?: () => void }).release = () => resolve(null);
+    }));
+  }, channel);
+  return async () => {
+    await app.evaluate(() => (globalThis as { release?: () => void }).release!());
+  };
+}

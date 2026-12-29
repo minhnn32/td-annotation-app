@@ -4,7 +4,9 @@ import type { Graph, GraphStatus, Site } from '../core/types';
 
 /** What the graph list needs to know about a graph; the transitions stay in the main process. */
 export interface GraphSummary { fingerprint: string; name: string; siteId: string; status: GraphStatus;
-  skipReason: string; hidden: boolean; done: number; total: number }
+  skipReason: string; hidden: boolean; done: number; total: number;
+  /** Whether any question of the graph has been answered. */
+  started: boolean }
 export interface AppState { annotator: string; sites: Site[]; graphs: GraphSummary[]; damaged: string[] }
 
 export type PreviewRow = Omit<ImportRow, 'transitions'>;

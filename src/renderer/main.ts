@@ -32,12 +32,19 @@ function importFrom(choose: () => Promise<Preview | null>): Promise<void> {
     choosing = true;
     const busy = h('p', { id: 'busy', role: 'status' }, 'Reading files…');
     document.getElementById('banner')!.append(busy);
+    // nothing else may be opened, or the preview would replace it
+    const page = document.getElementById('app')!;
+    const focused = document.activeElement as HTMLElement | null;
+    page.inert = true;
     try {
       const preview = await choose();
       if (!preview) return;
-      const { graphs } = await window.api.getState();
-      importPreviewPage(preview, graphs.map((g) => g.name), goHome);
+      const state = await window.api.getState();
+      page.inert = false;
+      importPreviewPage(preview, state, goHome);
     } finally {
+      page.inert = false;
+      if (focused?.isConnected) focused.focus();
       busy.remove();
       choosing = false;
     }

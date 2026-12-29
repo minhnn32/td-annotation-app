@@ -41,7 +41,8 @@ export class Library {
 
   state(): AppState {
     const graphs = this.graphs.map((g): GraphSummary => ({ fingerprint: g.fingerprint, name: g.name, siteId: g.siteId,
-      status: g.status, skipReason: g.skipReason, hidden: g.hidden, ...progress(g) }));
+      status: g.status, skipReason: g.skipReason, hidden: g.hidden, ...progress(g),
+      started: Object.keys(g.screens).length > 0 || Object.keys(g.answers).length > 0 }));
     return { annotator: this.annotator, sites: this.sites, graphs, damaged: this.damaged };
   }
 
@@ -142,7 +143,8 @@ export class Library {
     const address = isText(baseUrl) ? normaliseAddress(baseUrl) : null;
     if (!isName(name)) throw refuse('it needs a name');
     if (!address) throw refuse('the address must start with http:// or https://');
-    if (this.sites.some((s, i) => i !== at && s.baseUrl === address)) throw refuse('another website has this address');
+    const other = this.sites.find((s, i) => i !== at && s.baseUrl === address);
+    if (other) throw refuse(`this address belongs to "${other.name}"`);
     if (!isObject(examples) || !Object.values(examples).every(isText)) throw refuse('bad example pages');
     if (!Array.isArray(startStates) || !startStates.every(isStartState)) throw refuse('bad starting states');
     const saved: Site = { id: this.sites[at].id, name: name.trim(), baseUrl: address,

@@ -110,6 +110,13 @@ describe('updateSite', () => {
     expect(new Store(dir).load().sites[0].baseUrl).toBe('http://other.test');
   });
 
+  it('names the website that already has the address', () => {
+    const { lib } = withShop();
+    const [row] = lib.plan([file('wiki.json', '/w')]);
+    lib.importRows([ask(row, 'http://wiki.test')]);
+    expect(() => lib.updateSite({ ...lib.state().sites[0], baseUrl: 'http://wiki.test' })).toThrow('belongs to "wiki"');
+  });
+
   it.each([
     [{ id: 'unknown' }], [{ baseUrl: 'file:///x' }], [{ name: '' }], [{ examples: { a: 1 } }], [{ startStates: [{}] }],
   ])('refuses %j', (over) => {
@@ -124,6 +131,14 @@ describe('annotator and state', () => {
     open().setAnnotator('  Aki ');
     expect(open().state().annotator).toBe('Aki');
     expect(() => open().setAnnotator(' ')).toThrow();
+  });
+
+  it('says whether a graph has any answer', () => {
+    const { lib } = withShop();
+    expect(lib.state().graphs[0].started).toBe(false);
+    const stored = new Store(dir).load().graphs[0];
+    new Store(dir).saveGraph({ ...stored, screens: { '/a': { note: 'x' } } });
+    expect(open().state().graphs[0].started).toBe(true);
   });
 
   it('sends progress, not transitions, to the window', () => {
