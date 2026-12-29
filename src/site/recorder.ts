@@ -2,7 +2,7 @@
 // page may stop events, or replace the element as soon as it is clicked.
 import type { StepKind } from '../core/types';
 import type { SiteProblem, SiteStep } from '../shared/api';
-import { describe, isField, type Description } from './describe';
+import { describe, isField, nameWithLetter, type Description } from './describe';
 import { boxOf, focused, isConnected, matches, pathOf, underPointer } from './dom';
 import { riskyName } from './guard';
 import { CLICKED_BY_KEY, keyTargetOf, targetOf, type Target } from './target';
@@ -15,15 +15,18 @@ export interface Reports {
   problem(problem: SiteProblem): void;
 }
 
+/** The address without a place in the page; "#/orders" is a screen of its own. */
+const screenOf = (url: string): string => url.replace(/#(?!!?\/).*$/, '');
 const linkIn = (path: EventTarget[]) => path.find((e) => e instanceof HTMLAnchorElement);
 /** The page without its parameters, which change while somebody types. */
 const place = (): string => location.href.replace(/\?[^#]*/g, '');
 
 /** The main process refuses a step without a selector, and tells the annotator that it is missing. */
 const UNKNOWN: Description = { role: '', name: '', visibleText: '', selector: '' };
-function describeSafely(e: Element): Description {
+function describeSafely(e: Element, wrappers: Element[] = []): Description {
   try {
-    return describe(e);
+    const what = describe(e);
+    return { ...what, name: nameWithLetter(what.name) ?? wrappers.map((w) => describe(w).name).find(nameWithLetter) ?? what.name };
   } catch {
     return UNKNOWN;
   }
@@ -41,7 +44,7 @@ export function startRecorder(report: Reports): () => void {
   let byKey: Element | null = null;
   /** The field being typed in, already reported. */
   let typing: { element: Element; place: string; name: string } | null = null;
-  let lastClick: { selector: string; url: string } | null = null;
+  let lastClick: { selector: string; url: string; to: string | null } | null = null;
 
   const send = (kind: StepKind, what: Description, field = false, url = location.href): void =>
     report.step({ kind, ...what, field, url });
@@ -79,7 +82,7 @@ export function startRecorder(report: Reports): () => void {
     const path = event.composedPath();
     try {
       const target = targetOf(path);
-      if (target) pressed = { ...target, what: describeSafely(target.element), path, box: boxOf(target.element) };
+      if (target) pressed = { ...target, what: describeSafely(target.element, target.wrappers), path, box: boxOf(target.element) };
     } catch {
       // the click itself will be cancelled
     }
@@ -137,10 +140,12 @@ export function startRecorder(report: Reports): () => void {
     const label = path.find((e) => e instanceof HTMLLabelElement);
     if (label?.control && label.control !== path[0]) byLabel = label.control;
     typing = null;
-    what ??= describeSafely(target.element);
-    const again = event.detail === 2 && link !== undefined && lastClick?.selector === what.selector && lastClick.url === location.href;
-    // twice on a link leads to the same page, but twice on "+" adds two
-    lastClick = { selector: what.selector, url: location.href };
+    what ??= describeSafely(target.element, target.wrappers);
+    // twice on a link leads to the same page, but twice on "+" adds two, also when that is a link to "#"
+    const again = event.detail === 2 && lastClick !== null && lastClick.to !== null && lastClick.selector === what.selector
+      && [lastClick.url, lastClick.to].includes(location.href);
+    const leads = link?.href && screenOf(link.href) !== screenOf(location.href);
+    lastClick = { selector: what.selector, url: location.href, to: leads ? link.href : null };
     if (!again) send('click', what, isField(target.element));
   };
   on('click', clicked);
@@ -216,6 +221,6 @@ export function startRecorder(report: Reports): () => void {
 
   return () => {
     const target = targetOf(pathOf(underPointer()));
-    if (target) send('hover', describeSafely(target.element));
+    if (target) send('hover', describeSafely(target.element, target.wrappers));
   };
 }

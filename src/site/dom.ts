@@ -13,10 +13,13 @@ export const isConnected = getter<Node, 'isConnected'>(Node, 'isConnected');
 export const tagOf = getter<Element, 'localName'>(Element, 'localName');
 export const shadowOf = getter<Element, 'shadowRoot'>(Element, 'shadowRoot');
 export const isEditable = getter<HTMLElement, 'isContentEditable'>(HTMLElement, 'isContentEditable');
+export const textOf = getter<Node, 'textContent'>(Node, 'textContent');
+const ready = getter<Document, 'readyState'>(Document, 'readyState');
 const root = getter<Document, 'documentElement'>(Document, 'documentElement');
 const focus = getter<Document, 'activeElement'>(Document, 'activeElement');
 
 export const pageRoot = (): Element => root(document);
+export const isLoading = (): boolean => ready(document) === 'loading';
 export const focused = (): Element | null => focus(document);
 export const rootOf = (e: Node): Document | ShadowRoot => Node.prototype.getRootNode.call(e) as Document | ShadowRoot;
 export const attribute = (e: Element, name: string): string | null => Element.prototype.getAttribute.call(e, name);
@@ -58,6 +61,28 @@ export function underPointer(): Element | null {
     if (!last) break;
     found = last;
     inside = shadowOf(last);
+  }
+  return found;
+}
+
+/** Every element of the page, also inside open shadow roots; what contains another one comes first. */
+export function* everything(inside: Node = document): Generator<Element> {
+  for (const e of all(inside, '*')) {
+    yield e;
+    const shadow = shadowOf(e);
+    if (shadow) yield* everything(shadow);
+  }
+}
+
+/** The innermost element that a click at this place of the view would hit. */
+export function elementAt(x: number, y: number): Element | null {
+  let found: Element | null = null;
+  for (let inside: Document | ShadowRoot | null = document; inside;) {
+    const { elementFromPoint } = (inside instanceof Document ? Document : ShadowRoot).prototype;
+    const hit: Element | null = elementFromPoint.call(inside, x, y);
+    if (!hit || hit === found) break;
+    found = hit;
+    inside = shadowOf(hit);
   }
   return found;
 }

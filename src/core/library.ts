@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AppState, GraphSummary, GraphView, ImportOutcome, SavedStatus } from '../shared/api';
-import { needsName, progress, suggestScreens } from './answers';
+import { autoLabel, needsName, progress, suggestScreens } from './answers';
 import { planImport, type ImportFile, type ImportRow } from './importPlan';
 import { normaliseAddress, rowProblem } from './importRules';
 import { isWebAddress } from './patterns';
@@ -32,7 +32,10 @@ const isStep = (v: unknown): v is Step =>
   && STEP_KINDS.includes(v.kind as StepKind) && !needsName(v as unknown as Step);
 const isOneOf = (list: string[], v: unknown): boolean => v === undefined || (isText(v) && list.includes(v));
 const isStartState = (v: unknown): boolean =>
-  isObject(v) && isText(v.name) && isText(v.startUrl) && Array.isArray(v.steps) && v.steps.every(isStep);
+  isObject(v) && isName(v.name) && isText(v.startUrl) && v.startUrl.startsWith('/') && Array.isArray(v.steps) && v.steps.every(isStep);
+
+const savedStep = ({ label, kind, role, selector, name, visibleText, url }: Step): Step =>
+  ({ label, kind, role, selector, name, visibleText, url });
 
 /**
  * The annotator's graphs and websites, kept in memory and saved on every change. Everything that comes
@@ -109,8 +112,7 @@ export class Library {
     }
     const { actions, reasons, note, correctedPath } = answer as unknown as TransitionAnswer;
     const saved: TransitionAnswer = { reasons: actions === 'no' ? [...new Set(reasons)] : [], note,
-      correctedPath: correctedPath.map(({ label, kind, role, selector, name, visibleText, url }) =>
-        ({ label, kind, role, selector, name, visibleText, url })), updatedAt: new Date().toISOString() };
+      correctedPath: correctedPath.map(savedStep), updatedAt: new Date().toISOString() };
     if (actions) saved.actions = actions;
     return this.saveAnswer(graph, { answers: { ...graph.answers, [index as number]: saved } });
   }
@@ -195,6 +197,24 @@ export class Library {
   private save(graph: Graph, change: Partial<Graph>): void {
     this.store.saveGraph({ ...graph, ...change });
     Object.assign(graph, change);
+  }
+
+  /** Its steps only prepare the website, so they are named by the app. */
+  saveStartState(siteId: unknown, name: unknown, steps: Step[]): Site {
+    const site = this.site(siteId);
+    if (!isName(name)) throw new Error('the starting state needs a name');
+    const trimmed = name.trim();
+    if (site.startStates.some((s) => s.name === trimmed)) throw new Error(`there is already a starting state called "${trimmed}"`);
+    if (!steps.length) throw new Error('there are no steps yet');
+    const named = steps.map((step) => savedStep({ ...step, label: autoLabel(step) }));
+    this.updateSite({ ...site, startStates: [...site.startStates, { name: trimmed, startUrl: '/', steps: named }] });
+    return this.site(siteId);
+  }
+
+  removeStartState(siteId: unknown, name: unknown): Site {
+    const site = this.site(siteId);
+    this.updateSite({ ...site, startStates: site.startStates.filter((s) => s.name !== name) });
+    return this.site(siteId);
   }
 
   updateSite(site: unknown): void {

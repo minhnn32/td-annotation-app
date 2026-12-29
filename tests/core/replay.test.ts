@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Replay, toFound, type ReplayPage } from '../../src/main/replay';
+import { correctedJob, pathJob, startStateJob, type ReplayJob } from '../../src/main/replayJobs';
+import type { BrowserState, Found, ReplayProgress, SiteRequest } from '../../src/shared/api';
+import type { Step } from '../../src/core/types';
+import { site, transition } from './make';
+
+const step = (label: string, over: Partial<Step> = {}): Step =>
+  ({ label, kind: 'click', role: 'button', selector: `#${label}`, name: label, visibleText: label, url: 'http://shop.test/', ...over });
+const found = (over: Partial<Found> = {}): Found =>
+  ({ state: 'ready', count: 1, x: 5, y: 6, by: '', field: false, form: false, ...over });
+
+/** A website on which clicking a label leads to the page given for it. */
+class FakePage implements ReplayPage {
+  readonly done: string[] = [];
+  readonly shown: BrowserState = { url: '', title: '', loading: false, waiting: false, pageBefore: false, loginRedirect: false,
+    unchecked: false, canGoBack: false, canGoForward: false };
+  asked: Promise<unknown> | null = null;
+  watched = false;
+  private label = '';
+
+  constructor(private readonly links: Record<string, string>, private readonly answers: Record<string, Partial<Found>> = {}) {}
+  state = (): BrowserState => this.shown;
+  open = async (url: string): Promise<void> => { this.shown.url = url; this.done.push(`open ${url}`); };
+  async ask(request: SiteRequest): Promise<unknown> {
+    if (request.do !== 'find') return null;
+    this.label = request.wanted.label;
+    return found(this.answers[this.label]);
+  }
+  private act(what: string): void {
+    this.done.push(`${what} ${this.label}`);
+    if (this.links[this.label]) this.shown.url = `http://shop.test${this.links[this.label]}`;
+  }
+  click = (): void => this.act('click');
+  hover = (): void => this.act('hover');
+  pressEnter = (): void => this.act('enter');
+  question = (): Promise<unknown> | null => this.asked;
+  watch = (on: boolean): void => { this.watched = on; };
+}
+
+let progress: ReplayProgress[] = [];
+const replay = new Replay((p) => progress.push(p));
+const last = (): ReplayProgress => progress.at(-1)!;
+async function run(job: ReplayJob, page: FakePage): Promise<ReplayProgress> {
+  const ended = replay.start(job, page);
+  await vi.advanceTimersByTimeAsync(20_000);
+  await ended;
+  return last();
+}
+const path = (labels: string[], over = {}) => pathJob(site(), transition('/a', '/b', { paths: [labels], ...over }), 0);
+
+beforeEach(() => { progress = []; vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('Replay', () => {
+  it('does the steps and says when the destination is reached', async () => {
+    const page = new FakePage({ Go: '/b' });
+    expect(await run(path(['Menu', 'Go']), page)).toMatchObject({ outcome: 'done', message: 'Reached the destination', reached: true,
+      step: 2, total: 2, state: 'ended' });
+    expect(page.done).toEqual(['open http://shop.test/a', 'click Menu', 'click Go']);
+    expect(progress.map((p) => p.message)).toContain('Step 1 of 2: "Menu"');
+    expect(page.watched).toBe(false);
+  });
+
+  it('says where the steps ended instead', async () => {
+    expect(await run(path(['Go']), new FakePage({ Go: '/x' }))).toMatchObject({ outcome: 'done', reached: false,
+      message: 'The steps worked but ended on /x, not /b' });
+  });
+
+  it.each<[Partial<Found>, string, string]>([
+    [{ state: 'missing' }, 'not_found', 'Step 2: "Go" not found'],
+    [{ state: 'covered', by: 'Cookies?' }, 'stopped', 'Step 2: "Go" is covered by "Cookies?"'],
+    [{ state: 'moving' }, 'stopped', 'Step 2: "Go" does not stop moving'],
+    [{ state: 'disabled' }, 'stopped', 'Step 2: "Go" cannot be clicked yet'],
+    [{ field: true }, 'needs_input', 'Step 2: fill in "Go" yourself'],
+  ])('stops at %o', async (answer, outcome, message) => {
+    const page = new FakePage({}, { Go: answer });
+    const end = await run(path(['Menu', 'Go', 'Never']), page);
+    expect(end).toMatchObject({ outcome, reached: false, step: 2 });
+    expect(end.message).toContain(message);
+    expect(page.done).toEqual(['open http://shop.test/a', 'click Menu']);
+  });
+
+  it('uses the first of several and says how many', async () => {
+    expect(await run(path(['Go']), new FakePage({ Go: '/b' }, { Go: { count: 3 } }))).toMatchObject({ outcome: 'several', reached: true,
+      notes: ['Step 1: 3 elements match "Go"; the first was used.'] });
+  });
+
+  it('hovers last for a hover, and leaves forms to the annotator', async () => {
+    const page = new FakePage({ Go: '/b' });
+    await run(path(['Menu', 'Go'], { relation: 'ホバー' }), page);
+    expect(page.done.slice(1)).toEqual(['click Menu', 'hover Go']);
+    const form = { relation: '正常系入力' };
+    expect(await run(pathJob(site(), transition('/a', '/b', { ...form, paths: [] }), 0), page)).toMatchObject({ outcome: 'needs_input',
+      message: 'The diagram gives no steps for this form. Fill it in and send it yourself.' });
+    expect((await run(path(['Login'], form), new FakePage({}, { Login: { form: true } }))).message)
+      .toBe('Step 1: fill in the form yourself, then click "Login"');
+  });
+
+  it('a recorded path ends at a field, a starting state waits there', async () => {
+    const steps = [step('User', { kind: 'fill' }), step('Password', { kind: 'fill' }), step('Login'), step('Add', { kind: 'submit' })];
+    const page = new FakePage({});
+    expect(await run(correctedJob(site(), transition(), steps), page)).toMatchObject({ outcome: 'needs_input', state: 'ended', step: 1 });
+    expect(page.done).toHaveLength(1);
+
+    const job = startStateJob(site({ baseUrl: 'http://shop.test/sub', startStates: [{ name: 'Cart', startUrl: '/', steps }] }), 'Cart');
+    const other = new FakePage({});
+    const ended = replay.start(job, other);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(last()).toMatchObject({ state: 'paused', outcome: 'needs_input', message: expect.stringContaining('Fill in "User" and "Password"') });
+    // typing is what it waits for
+    replay.used();
+    replay.resume();
+    await vi.advanceTimersByTimeAsync(1000);
+    await ended;
+    expect(other.done).toEqual(['open http://shop.test/sub/', 'click Login', 'enter Add']);
+    expect(last()).toMatchObject({ state: 'ended', outcome: 'done', message: '"Cart" is ready' });
+  });
+
+  it('stops at once when the annotator steps in, and does nothing after that', async () => {
+    const page = new FakePage({}, { Go: { state: 'missing' } });
+    const ended = replay.start(path(['Go']), page);
+    await vi.advanceTimersByTimeAsync(300);
+    replay.used();
+    expect(last()).toMatchObject({ state: 'ended', outcome: 'stopped', message: 'Stopped, because you used the website.' });
+    const before = progress.length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    await ended;
+    replay.stop();
+    expect(progress).toHaveLength(before);
+  });
+
+  it('waits for the answer to the guard, however long, and ends when it is no', async () => {
+    const page = new FakePage({ Go: '/b' });
+    let answer!: () => void;
+    page.asked = new Promise<void>((resolve) => { answer = () => { page.asked = null; resolve(); }; });
+    const ended = replay.start(path(['Go', 'Next']), page);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(last().state).toBe('running');
+    expect(page.done).toHaveLength(2);
+    replay.refused('Delete');
+    answer();
+    await ended;
+    expect(last().message).toBe('Stopped, because you chose not to click "Delete".');
+  });
+
+  it('a slow page does not count as an element that is missing', async () => {
+    const page = new FakePage({ Go: '/b' });
+    page.shown.waiting = true;
+    const ended = replay.start(path(['Go']), page);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(last().state).toBe('running');
+    page.shown.waiting = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    await ended;
+    expect(last().reached).toBe(true);
+  });
+
+  it('says why a page did not open', async () => {
+    const page = new FakePage({});
+    page.shown.error = 'The website is not answering.';
+    expect(await run(path(['Go']), page)).toMatchObject({ outcome: 'stopped', message: 'The page did not open. The website is not answering.' });
+  });
+});
+
+it('refuses jobs that make no sense', () => {
+  expect(() => pathJob(site(), transition(), 1)).toThrow('not in this transition');
+  expect(() => pathJob(site(), transition('/{id}'), 0)).toThrow('no example page');
+  expect(() => correctedJob(site(), transition(), [])).toThrow('no recorded path');
+  expect(() => startStateJob(site(), 'x')).toThrow('not known');
+});
+
+it('does not trust what the website answers', () => {
+  expect(toFound(found())).toEqual(found());
+  for (const bad of [null, 1, {}, found({ x: NaN }), { ...found(), state: 'x' }, { ...found(), by: 1 }]) expect(toFound(bad)).toBeNull();
+});

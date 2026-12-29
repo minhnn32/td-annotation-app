@@ -12,7 +12,8 @@ export function typedAddress(site: Site, text: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`;
 }
 
-export function browserBar(site: Site, actions: BrowserBarActions) {
+/** `more` comes after "Log in". */
+export function browserBar(site: Site, actions: BrowserBarActions, more: HTMLElement) {
   const address = h('input', { 'aria-label': 'Address', autocomplete: 'off', spellcheck: false });
   const back = button('←', actions.back, { 'aria-label': 'Back', title: 'Back', disabled: true });
   const forward = button('→', actions.forward, { 'aria-label': 'Forward', title: 'Forward', disabled: true });
@@ -33,6 +34,7 @@ export function browserBar(site: Site, actions: BrowserBarActions) {
     } }, address, loading),
     status,
     button('Log in', actions.logIn, { title: "Open the website's home page to log in. The login is kept on this computer." }),
+    more,
     button('Reset', actions.reset, { title: 'Log out of the website and empty its cart, by deleting its cookies' }));
   address.onblur = () => { address.value = url; };
 

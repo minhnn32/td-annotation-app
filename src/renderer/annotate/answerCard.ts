@@ -1,5 +1,5 @@
 import { actionsAsked, displayOrder } from '../../core/answers';
-import { isPattern, matches, pathOnSite } from '../../core/patterns';
+import { isPattern, matches, pathOnSite, resolveUrl } from '../../core/patterns';
 import type { Granularity, Reason, ScreenExists, Ync } from '../../core/types';
 import type { BrowserState } from '../../shared/api';
 import { button, h, plural } from '../dom';
@@ -12,7 +12,7 @@ const KEYS = { source: ['Ctrl+1', 'Ctrl+2', 'Ctrl+3'], destination: ['Ctrl+4', '
   actions: ['Ctrl+7', 'Ctrl+8', 'Ctrl+9'] };
 
 export interface AnswerCardActions { open(screen: string): void; useAsExample(screen: string, path: string): void;
-  editNames(): void; recordAgain(): void; deletePath(): void }
+  replay(pathIndex: number): void; replayYours(): void; editNames(): void; recordAgain(): void; deletePath(): void }
 
 /** The questions about one transition. An answer about a screen is the same in every transition that uses it. */
 export function answerCard(session: Session, actions: AnswerCardActions) {
@@ -123,16 +123,21 @@ export function answerCard(session: Session, actions: AnswerCardActions) {
   const pathsPart = (): HTMLElement => {
     const t = graph.transitions[selected];
     const relation = h('span', { className: 'relation' }, relationOf(t));
-    const line = (label: string, ...content: (Node | string)[]) => h('li', {},
-      h('span', { className: 'label' }, label), h('span', { className: 'path' }, ...content));
+    const canOpen = resolveUrl(session.site, t.origin) !== null;
+    const replay = (what: string, run: () => void, keys = '') => button('Replay', run, { disabled: !canOpen, 'aria-label': `Replay ${what}`,
+      'data-key': `replay ${what}`, title: canOpen ? `Watch the app do these steps${keys}` : 'First set an example page for the source' });
+    const line = (k: number, ...content: (Node | string)[]) => h('li', {},
+      h('span', { className: 'label' }, t.paths.length > 1 ? `Path ${k + 1}` : 'Path'), h('span', { className: 'path' }, ...content),
+      replay(`path ${k + 1}`, () => actions.replay(k), k ? '' : ' (Ctrl+P)'));
     const yours = session.transition(selected).correctedPath;
     return h('ul', { className: 'paths', 'aria-label': 'Paths' }, ...(t.paths.length
-      ? t.paths.map((path, k) => line(t.paths.length > 1 ? `Path ${k + 1}` : 'Path', relation.cloneNode(true),
+      ? t.paths.map((path, k) => line(k, relation.cloneNode(true),
         ` ${pathText(path)}`))
-      : [line('Path', h('span', { className: 'muted' }, 'No path recorded. '), relation,
+      : [line(0, h('span', { className: 'muted' }, 'No path recorded. '), relation,
         t.label ? ` "${t.label}"` : h('span', { className: 'muted' }, ' without a label'))]),
     yours.length > 0 && h('li', { className: 'your-path' },
       h('span', { className: 'label' }, 'Your path'), h('span', { className: 'path' }, stepsText(yours)),
+      replay('your path', actions.replayYours),
       h('span', { className: 'choices' },
         button('Edit names', actions.editNames, { 'data-key': 'path names' }),
         button('Record again', actions.recordAgain, { 'data-key': 'path again' }),

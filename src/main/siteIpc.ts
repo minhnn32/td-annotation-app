@@ -1,10 +1,15 @@
-// The IPC handlers behind window.api.browser and window.api.recording, and where the website view sits in the window.
+// The IPC handlers behind window.api.browser, recording, replay and startStates, and where the website view sits in the window.
 import { app, dialog, type BrowserWindow } from 'electron';
+import type { Transition } from '../core/types';
 import type { Library } from '../core/library';
 import { isWebAddress, matches, pathOnSite, resolveUrl } from '../core/patterns';
-import { BROWSER_CHANNELS, BROWSER_SHORTCUT, BROWSER_STATE, RECORDING_CHANGE, RECORDING_CHANNELS, type Rect } from '../shared/api';
+import { BROWSER_CHANNELS, BROWSER_SHORTCUT, BROWSER_STATE, RECORDING_CHANGE, RECORDING_CHANNELS, REPLAY_CHANNELS, REPLAY_PROGRESS,
+  START_STATE_CHANNELS, type Rect } from '../shared/api';
 import { handle } from './ipc';
 import { Recording, toSiteStep } from './recording';
+import { Replay } from './replay';
+import { correctedJob, pathJob, startStateJob, type ReplayJob } from './replayJobs';
+import { SiteReplayPage } from './replayPage';
 import { siteSession, SiteView } from './siteView';
 
 function toRect(value: unknown): Rect | null {
@@ -26,11 +31,18 @@ async function mayClick(win: BrowserWindow, name: string): Promise<boolean> {
 }
 
 export function registerSiteIpc(win: BrowserWindow, library: Library): void {
-  let current: { siteId: string; site: SiteView } | null = null;
+  let current: { siteId: string; site: SiteView; page: SiteReplayPage } | null = null;
   let bounds: Rect | null = null;
   let resetting: Promise<unknown> = Promise.resolve();
 
+  /** The guard's open question. */
+  let question: Promise<boolean> | null = null;
+  /** What is recorded prepares the website, or else is the path of a transition. */
+  let recordsState = false;
+
   const recording = new Recording((state) => { if (!win.isDestroyed()) win.webContents.send(RECORDING_CHANGE, state); });
+  const replay = new Replay((progress) => { if (!win.isDestroyed()) win.webContents.send(REPLAY_PROGRESS, progress); });
+  const goingElsewhere = (): void => replay.stop('Stopped, because you went to another page.');
 
   const place = (): void => {
     if (!current) return;
@@ -67,11 +79,21 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
       },
       missed: (why) => recording.warn(why),
       arrived: (url, inPage) => recording.arrived(url, inPage),
-      allow: (name) => mayClick(win, name),
+      allow: async (name) => {
+        question = mayClick(win, name);
+        try {
+          const yes = await question;
+          if (!yes) replay.refused(name);
+          return yes;
+        } finally {
+          question = null;
+        }
+      },
       gone: (url) => {
         // not inside the event of the page that is just going away
         setImmediate(() => {
           if (win.isDestroyed() || current?.site !== site) return;
+          replay.stop('Stopped, because the website closed its page.');
           drop();
           use(siteId);
           current!.site.fail(url, 'The website closed its page.');
@@ -83,7 +105,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
         win.webContents.send(BROWSER_SHORTCUT, id);
       },
     });
-    current = { siteId, site };
+    current = { siteId, site, page: new SiteReplayPage(site, { used: () => replay.used(), question: () => question }) };
     win.contentView.addChildView(site.view);
     place();
   };
@@ -96,22 +118,27 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
   handle(win, BROWSER_CHANNELS, {
     useSite: (siteId) => {
       const id = siteId === null ? null : library.site(siteId).id;
-      if (current?.siteId !== id) recording.stop();
+      if (current?.siteId !== id) {
+        recording.stop();
+        goingElsewhere();
+      }
       if (id === null) drop();
       else use(id);
     },
     open: async (url) => {
+      goingElsewhere();
       if (isWebAddress(url)) recording.byHandTo('address');
       await resetting;
       await view().open(url as string);
     },
-    back: () => { recording.byHandTo('back'); view().back(); },
-    forward: () => { recording.byHandTo('forward'); view().forward(); },
-    reload: () => { recording.byHandTo('reload'); view().reload(); },
-    showPageBefore: () => view().showPageBefore(),
+    back: () => { goingElsewhere(); recording.byHandTo('back'); view().back(); },
+    forward: () => { goingElsewhere(); recording.byHandTo('forward'); view().forward(); },
+    reload: () => { goingElsewhere(); recording.byHandTo('reload'); view().reload(); },
+    showPageBefore: () => { goingElsewhere(); view().showPageBefore(); },
     resetSite: async (siteId) => {
       const { id } = library.site(siteId);
       const open = current?.siteId === id;
+      if (open) goingElsewhere();
       // the page itself goes too: it holds data of its own (sessionStorage) and could write its cookies back
       if (open) drop();
       const ses = siteSession(id);
@@ -126,28 +153,84 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
     },
   });
 
+  const transitionOf = (fingerprint: unknown, index: unknown) => {
+    const graph = library.graph(fingerprint);
+    const transition: Transition | undefined = graph.transitions[index as number];
+    if (!Number.isInteger(index) || !transition) throw new Error('that transition is not in this graph');
+    return { graph, transition, site: library.site(graph.siteId) };
+  };
+  const mustBeOpen = (siteId: string): void => {
+    if (current?.siteId !== siteId) throw new Error('the website of this graph is not open');
+  };
+
+  /** Opens a page and records what is done from there. */
+  const record = async (what: string, url: string, reaches: (url: string) => boolean): Promise<void> => {
+    replay.stop('Stopped, because a recording was started.');
+    await resetting;
+    recording.prepare(reaches);
+    await view().open(url);
+    if (recording.waiting) {
+      recording.stop();
+      throw new Error(`the ${what} page did not open`);
+    }
+  };
+
   handle(win, RECORDING_CHANNELS, {
     start: async (fingerprint, index) => {
-      const graph = library.graph(fingerprint);
-      const transition = graph.transitions[index as number];
-      if (!Number.isInteger(index) || !transition) throw new Error('that transition is not in this graph');
-      const site = library.site(graph.siteId);
-      if (current?.siteId !== site.id) throw new Error('the website of this graph is not open');
+      const { transition, site } = transitionOf(fingerprint, index);
+      mustBeOpen(site.id);
       const source = resolveUrl(site, transition.origin);
       if (!source) throw new Error(`no example page is known for ${transition.origin}`);
-      await resetting;
-      recording.prepare((url) => {
+      recordsState = false;
+      await record('source', source, (url) => {
         const path = pathOnSite(site, url);
         return path !== null && matches(transition.destination, path);
       });
-      await view().open(source);
-      if (recording.waiting) {
-        recording.stop();
-        throw new Error('the source page did not open');
-      }
     },
     stop: () => recording.stop(),
     addHover: () => view().hover(),
     removeStep: (id) => recording.removeStep(id),
+  });
+
+  const run = async (siteId: string, job: ReplayJob): Promise<void> => {
+    mustBeOpen(siteId);
+    recording.stop();
+    await resetting;
+    mustBeOpen(siteId);
+    await replay.start(job, current!.page);
+  };
+
+  handle(win, REPLAY_CHANNELS, {
+    runPath: (fingerprint, index, pathIndex) => {
+      const { transition, site } = transitionOf(fingerprint, index);
+      return run(site.id, pathJob(site, transition, pathIndex as number));
+    },
+    runCorrected: (fingerprint, index) => {
+      const { graph, transition, site } = transitionOf(fingerprint, index);
+      return run(site.id, correctedJob(site, transition, graph.answers[index as number]?.correctedPath ?? []));
+    },
+    runStartState: (siteId, name) => {
+      const site = library.site(siteId);
+      return run(site.id, startStateJob(site, name));
+    },
+    resume: () => replay.resume(),
+    stop: () => replay.stop(),
+  });
+
+  handle(win, START_STATE_CHANNELS, {
+    record: async (siteId) => {
+      const site = library.site(siteId);
+      mustBeOpen(site.id);
+      recordsState = true;
+      await record('home', `${site.baseUrl.replace(/\/+$/, '')}/`, () => false);
+    },
+    save: (name) => {
+      if (!current || !recordsState) throw new Error('no starting state was recorded');
+      const site = library.saveStartState(current.siteId, name, recording.recorded());
+      recordsState = false;
+      recording.stop();
+      return site;
+    },
+    remove: (siteId, name) => library.removeStartState(siteId, name),
   });
 }

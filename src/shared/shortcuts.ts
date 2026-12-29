@@ -1,6 +1,6 @@
 // The keyboard shortcuts, used by the page and, while the website has the keyboard, by the main process.
 export type ShortcutId = 'source-yes' | 'source-no' | 'source-unsure' | 'destination-yes' | 'destination-no'
-  | 'destination-unsure' | 'actions-yes' | 'actions-no' | 'actions-unsure' | 'next' | 'next-graph' | 'add-hover';
+  | 'destination-unsure' | 'actions-yes' | 'actions-no' | 'actions-unsure' | 'next' | 'next-graph' | 'add-hover' | 'replay';
 
 /** A key press, however the browser or Electron reports it. */
 export interface Key { code: string; ctrl: boolean; shift: boolean; alt: boolean; composing: boolean; repeat: boolean }
@@ -17,6 +17,7 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; text: string }[] = [
   { id: 'actions-unsure', keys: 'Ctrl+9', text: "Action(s) correct? Can't check" },
   { id: 'next', keys: 'Ctrl+Enter', text: 'Next unanswered transition' },
   { id: 'next-graph', keys: 'Ctrl+Shift+Enter', text: 'Next graph' },
+  { id: 'replay', keys: 'Ctrl+P', text: 'Replay path 1' },
   { id: 'add-hover', keys: 'Ctrl+H', text: 'While recording: add a hover over the element under the pointer' },
 ];
 

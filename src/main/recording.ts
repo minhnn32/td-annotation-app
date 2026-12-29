@@ -1,7 +1,7 @@
 // The steps of a path while it is recorded. No Electron here: siteIpc.ts connects it to the website and the window.
 import { STEP_KINDS } from '../core/library';
 import { isWebAddress } from '../core/patterns';
-import type { StepKind } from '../core/types';
+import type { Step, StepKind } from '../core/types';
 import type { ByHand, RecordedStep, RecordingState, RecordingWarning, SiteStep } from '../shared/api';
 
 const MAX_STEPS = 200;
@@ -56,6 +56,10 @@ export class Recording {
     this.active = false;
     this.waiting = false;
     this.report();
+  }
+
+  recorded(): Step[] {
+    return this.steps.map(({ id: _id, ...step }) => step);
   }
 
   arrived(url: string, inPage: boolean): void {

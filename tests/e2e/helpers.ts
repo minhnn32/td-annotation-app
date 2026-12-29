@@ -92,6 +92,8 @@ export function seed(baseUrl: string, graphs: (Partial<Graph> & Pick<Graph, 'nam
 
 export const storedGraph = (dataDir: string, fingerprint = 'g0'): Graph => json(dataDir, 'graphs', `${fingerprint}.json`);
 
+export const storedSite = (dataDir: string): Site => json(dataDir, 'sites.json')[0];
+
 /** The page shown in the browser column. */
 export async function sitePage(app: ElectronApplication, page: Page): Promise<Page> {
   await expect.poll(() => app.context().pages().filter((p) => p !== page).length).toBe(1);

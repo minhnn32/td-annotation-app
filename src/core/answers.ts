@@ -7,6 +7,10 @@ export type Suggestions = Record<string, { answer: ScreenAnswer; from: string }>
 /** A label without a single letter ("", "2", "×") does not tell a user which element is meant. */
 export const needsName = (step: Pick<Step, 'label'>): boolean => !/\p{L}/u.test(step.label);
 
+/** What the app itself calls a step of a starting state, which nobody has to name. */
+export const autoLabel = (step: Pick<Step, 'visibleText' | 'name' | 'role'>): string =>
+  [step.visibleText, step.name, step.role].find((label) => !needsName({ label })) ?? 'element';
+
 export function screenToYnc(a?: ScreenAnswer): Ync | undefined {
   switch (a?.exists) {
     case 'yes': return 'yes';

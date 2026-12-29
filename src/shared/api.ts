@@ -68,6 +68,37 @@ export interface RecordingState { active: boolean; steps: RecordedStep[]; warnin
   /** The steps led to the destination, and it is the page shown. */
   reached: boolean }
 
+/** One step of a replay to find on the page: by what was recorded, or by the label a diagram gives. */
+export interface Wanted { label: string; recorded?: Pick<Step, 'selector' | 'name' | 'visibleText'>;
+  /** Put the keyboard there. */
+  focus: boolean }
+/** Sent to the website's preload: find, scroll to and highlight an element; wait until the page has reacted to a click;
+ * or only remove the highlight. The last two do the same with the highlight. */
+export type SiteRequest = { do: 'find'; wanted: Wanted } | { do: 'settle' } | { do: 'clear' };
+export const FOUND_STATES = ['ready', 'missing', 'covered', 'moving', 'disabled'] as const;
+/** What the website's preload answers to "find": untrusted. */
+export interface Found { state: typeof FOUND_STATES[number];
+  /** How many elements fit; the first is used. */
+  count: number;
+  /** Where to click, in CSS pixels of the page's view. */
+  x: number; y: number;
+  /** What covers it. */
+  by: string;
+  /** Something to type in or choose from. */
+  field: boolean;
+  /** There are fields that belong to it, so that it probably sends them. */
+  form: boolean }
+
+/** How a replay ended, or how it is going: `several` when more than one element fitted a step. */
+export type ReplayOutcome = 'done' | 'not_found' | 'several' | 'stopped' | 'needs_input';
+export interface ReplayProgress { title: string; step: number; total: number; outcome: ReplayOutcome; message: string;
+  /** Paused: the annotator does something and then continues it. */
+  state: 'running' | 'paused' | 'ended';
+  /** Steps for which several elements fitted. */
+  notes: string[];
+  /** At the destination, or the starting state is ready. */
+  reached: boolean }
+
 interface AppMethods {
   getState(): Promise<AppState>;
   setAnnotator(name: string): Promise<void>;
@@ -107,6 +138,24 @@ interface RecordingMethods {
   removeStep(id: number): Promise<void>;
 }
 
+interface ReplayMethods {
+  /** Each opens a page and does the steps; resolves when the replay has ended, whatever the outcome. */
+  runPath(fingerprint: string, index: number, pathIndex: number): Promise<void>;
+  runCorrected(fingerprint: string, index: number): Promise<void>;
+  runStartState(siteId: string, name: string): Promise<void>;
+  /** Goes on after the annotator has filled in the fields. */
+  resume(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+interface StartStateMethods {
+  /** Opens the home page and records from there; the steps come through recording.onChange. */
+  record(siteId: string): Promise<void>;
+  /** Saves what was recorded. Both return the website as it is now. */
+  save(name: string): Promise<Site>;
+  remove(siteId: string, name: string): Promise<Site>;
+}
+
 export interface Api extends AppMethods {
   /** Saves before the window closes: returns only when everything is written, with what could not be. */
   saveNow(calls: SaveCall[]): SaveFailure[];
@@ -117,6 +166,8 @@ export interface Api extends AppMethods {
     onShortcut(listener: (id: ShortcutId) => void): () => void;
   };
   recording: RecordingMethods & { onChange(listener: (state: RecordingState) => void): () => void };
+  replay: ReplayMethods & { onProgress(listener: (progress: ReplayProgress) => void): () => void };
+  startStates: StartStateMethods;
 }
 
 /** Method name -> IPC channel; the preload and the main process both go by these lists. */
@@ -133,6 +184,13 @@ export const BROWSER_CHANNELS: Record<keyof BrowserMethods, string> = {
 export const RECORDING_CHANNELS: Record<keyof RecordingMethods, string> = {
   start: 'recording:start', stop: 'recording:stop', addHover: 'recording:addHover', removeStep: 'recording:removeStep',
 };
+export const REPLAY_CHANNELS: Record<keyof ReplayMethods, string> = {
+  runPath: 'replay:runPath', runCorrected: 'replay:runCorrected', runStartState: 'replay:runStartState',
+  resume: 'replay:resume', stop: 'replay:stop',
+};
+export const START_STATE_CHANNELS: Record<keyof StartStateMethods, string> = {
+  record: 'startStates:record', save: 'startStates:save', remove: 'startStates:remove',
+};
 export const SAVE_NOW = 'app:saveNow';
 /** Sent by the website's preload: the address of a link that was clicked. */
 export const SITE_LINK = 'site:link';
@@ -144,7 +202,11 @@ export const SITE_GUARD = 'site:guard';
 export const SITE_PROBLEM = 'site:problem';
 /** Sent to the website's preload: report the element under the pointer. */
 export const SITE_HOVER = 'site:hover';
+/** Sent to the website's preload with a number and a SiteRequest, and its answer with the same number. */
+export const SITE_REQUEST = 'site:request';
+export const SITE_ANSWER = 'site:answer';
 /** Sent by the main process. */
 export const BROWSER_STATE = 'browser:state';
 export const BROWSER_SHORTCUT = 'browser:shortcut';
 export const RECORDING_CHANGE = 'recording:change';
+export const REPLAY_PROGRESS = 'replay:progress';

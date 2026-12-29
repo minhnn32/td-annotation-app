@@ -11,6 +11,7 @@ describe('shortcutOf', () => {
       'destination-no', 'destination-unsure', 'actions-yes', 'actions-no', 'actions-unsure', 'next', 'next']);
     expect(shortcutOf(key('Enter', { shift: true }))).toBe('next-graph');
     expect(shortcutOf(key('KeyH'))).toBe('add-hover');
+    expect(shortcutOf(key('KeyP'))).toBe('replay');
   });
 
   it('leaves other keys alone', () => {

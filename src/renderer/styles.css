@@ -225,3 +225,21 @@ button.record { color: var(--bad); }
 .your-path { flex-wrap: wrap; }
 .your-path .path { flex: 1 1 0; }
 .your-path .choices { flex: 1 0 100%; padding-left: 142px; }
+
+/* ---- replay and starting states ---- */
+.replay[data-state=running], .replay[data-state=paused] { border-top: 3px solid var(--accent); background: #e9f0fb; }
+.replay[data-state=paused] { border-color: var(--warn-line); background: var(--warn-bg); }
+.record-status.failed { color: var(--bad); font-weight: 600; }
+.record-status.asks { color: var(--text); font-weight: 600; }
+.paths { display: flex; flex-direction: column; gap: 3px; }
+.paths li > button { align-self: flex-start; }
+.record-status:empty { display: none; }
+.record-head .buttons { margin-left: auto; }
+.state-name { flex: 0 1 230px; }
+.start-states { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px; border-top: 1px solid var(--line);
+  background: var(--panel); }
+.start-states ul { display: flex; flex-wrap: wrap; gap: 6px; max-height: 100px; overflow: auto; }
+.start-states li { display: flex; max-width: 100%; }
+.start-states li button:first-child { overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.start-states li button.remove { border-color: transparent; background: none; padding: 2px 6px; }
+.start-states p { flex: 1 1 200px; margin: 0; }

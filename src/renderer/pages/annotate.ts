@@ -10,7 +10,9 @@ import { graphView } from '../annotate/graphView';
 import { helpPanel } from '../annotate/help';
 import { recordBar } from '../annotate/recordBar';
 import { Session } from '../annotate/session';
+import { replayPanel } from '../annotate/replayPanel';
 import { siteArea } from '../annotate/siteArea';
+import { startStates } from '../annotate/startStates';
 import { transitionList } from '../annotate/transitionList';
 import { screenAnswerText } from '../annotate/words';
 import { attempt, button, h, plural, show } from '../dom';
@@ -59,8 +61,15 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
     drawing.select(i);
     card.select(i);
     recorder.select(i);
+    replays.select();
     renderHead();
     openScreen(graph.transitions[i].origin);
+  };
+  const replayPath = (k: number): void => {
+    const i = selected!;
+    const { origin } = graph.transitions[i];
+    if (!resolveUrl(session.site, origin)) return card.needsExample(origin);
+    void replays.run(() => window.api.replay.runPath(graph.fingerprint, i, k));
   };
   const next = (): void => {
     const i = nextUnanswered(graph, selected);
@@ -86,6 +95,14 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
       card.render();
       recorder.render();
     }),
+    replay: replayPath,
+    replayYours: () => {
+      const i = selected!;
+      // it can have been recorded just now
+      void replays.run(async () => {
+        if (await session.flush()) await window.api.replay.runCorrected(graph.fingerprint, i);
+      });
+    },
     editNames: () => void recorder.editNames(),
     recordAgain: () => recorder.record(),
     deletePath: () => void deletePath(selected!),
@@ -182,7 +199,23 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   // ---- right column ----
   const area = siteArea((rect) => void browser.setBounds(rect),
     { retry: openUrl, showPageBefore: () => void attempt(() => browser.showPageBefore()) });
-  const recorder = recordBar(session, area.cover);
+  const recorder = recordBar(session, area.cover, { starting: () => replays.close(), stateSaved: () => states.render() });
+  const replays = replayPanel(recorder.leave, (on) => { recorder.element.hidden = on; });
+  const states = startStates(session, {
+    run: (name) => void replays.run(() => window.api.replay.runStartState(session.site.id, name)),
+    record: () => recorder.recordState(),
+    remove: (name) => void removeState(name),
+  });
+  const removeState = async (name: string): Promise<void> => {
+    const uncover = area.cover();
+    const agreed = await confirmDialog(`Delete "${name}"?`, 'Your paths and answers stay.', 'Delete');
+    uncover();
+    if (!agreed) return;
+    await attempt(async () => {
+      session.site = await window.api.startStates.remove(session.site.id, name);
+      states.render();
+    });
+  };
   const reset = async (): Promise<void> => {
     const uncover = area.cover();
     const agreed = await confirmDialog(`Reset ${session.site.name}?`, 'This logs you out of the website and deletes its '
@@ -196,7 +229,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   };
   const step = (run: () => Promise<void>) => () => void attempt(run);
   const siteBar = browserBar(session.site, { open: openUrl, logIn: openHome, reset: () => void reset(),
-    back: step(browser.back), forward: step(browser.forward), reload: step(browser.reload) });
+    back: step(browser.back), forward: step(browser.forward), reload: step(browser.reload) }, states.toggle);
   const onState = (state: BrowserState): void => {
     siteBar.show(state);
     area.show(state);
@@ -210,6 +243,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
     if (id === 'next-graph') return void goNext();
     if (id === 'add-hover') return recorder.addHover();
     if (selected === null) return;
+    if (id === 'replay') return replayPath(0);
     const [question, answer] = id.split('-') as ['source' | 'destination' | 'actions', 'yes' | 'no' | 'unsure'];
     const value = answer === 'unsure' ? 'cannot_verify' : answer;
     if (question === 'actions') card.answerActions(value);
@@ -248,7 +282,8 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   };
 
   show(h('div', { className: 'annotate' }, left, divider(left, area.cover),
-    h('div', { className: 'site' }, siteBar.element, siteBar.login, siteBar.unchecked, area.element, recorder.element)));
+    h('div', { className: 'site' }, siteBar.element, states.panel, siteBar.login, siteBar.unchecked, area.element, replays.element,
+      recorder.element)));
   window.addEventListener('keydown', onKey);
   window.addEventListener('beforeunload', saveBeforeClosing);
   const ended = [browser.onState(onState), browser.onShortcut(run)];
@@ -261,6 +296,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('beforeunload', saveBeforeClosing);
     for (const end of ended) end();
+    replays.destroy();
     recorder.destroy();
     drawing.destroy();
     area.destroy();

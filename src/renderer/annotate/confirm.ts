@@ -37,10 +37,10 @@ export function notSavedDialog(lost: { what: string; reason: string }[]): Promis
   ], [['close', 'Close anyway'], ['again', 'Try again', { className: 'primary', autofocus: true }]], resolve));
 }
 
-/** Asks what to do with a path that is not saved; `problem` is why it cannot be saved yet. */
-export function unsavedPathDialog(text: string, stay: string, problem: string,
+/** Asks what to do with a path or a starting state that is not saved; `problem` is why it cannot be saved yet. */
+export function unsavedPathDialog(title: string, text: string, stay: string, problem: string,
   answered: (choice: 'save' | 'discard' | null) => void): void {
-  ask<'save' | 'discard' | null>('Your path is not saved', [h('p', {}, text),
+  ask<'save' | 'discard' | null>(title, [h('p', {}, text),
     ...(problem ? [h('p', { id: 'cannot-save', className: 'problem' }, `It cannot be saved yet: ${problem}.`)] : [])], [
     ['discard', 'Discard'],
     [null, stay, { autofocus: problem !== '' }],

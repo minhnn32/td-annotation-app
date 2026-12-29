@@ -8,11 +8,16 @@ export interface Target {
   kind: 'control' | 'clickable' | 'plain';
   /** Other elements that this click can be about: only for the guard. */
   passed: Element[];
+  /** Those of them around the element: they can have a better name for it. */
+  wrappers: Element[];
+  /** What is around with a pointer cursor and more to read: only its title or label can be about this click. */
+  outside: Element[];
 }
+const NOTHING_AROUND = { passed: [], wrappers: [], outside: [] };
 
 const ROLES = ['button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'checkbox', 'radio', 'switch',
   'treeitem', 'combobox', 'textbox', 'searchbox', 'slider', 'spinbutton'];
-const CONTROL = ['a', 'button', 'input', 'summary', 'label', '[onclick]', ...ROLES.map((role) => `[role~="${role}"]`)].join(', ');
+export const CONTROL = ['a', 'button', 'input', 'summary', 'label', '[onclick]', ...ROLES.map((role) => `[role~="${role}"]`)].join(', ');
 /** The browser itself turns Enter or Space on these into a click. */
 export const CLICKED_BY_KEY = 'button, a[href], area[href], summary, input, label';
 
@@ -29,25 +34,30 @@ function isSmall(e: Element): boolean {
 
 /**
  * For an element that says nothing of a purpose. The pointer cursor is inherited, so it cannot tell which element listens
- * for the click: the innermost one with a name is meant, or what is around it as long as that adds nothing to read.
+ * for the click: the innermost one with a name is meant, because its clicks reach the ones around it too. Only something
+ * around it that takes the keyboard is surely made to be used itself, as long as it adds nothing to read.
  */
 function around(elements: Element[]): Target {
   const [innermost] = elements;
   const near = elements.slice(0, elements.findIndex((e) => !isSmall(e)) >>> 0);
   const start = near.findIndex((e) => takesFocus(e) || namesOf(e).length > 0);
   // an icon without any name: only the cursor tells that it is more than a picture
-  if (start < 0) return { element: innermost, kind: near.some(hasPointer) ? 'clickable' : 'plain', passed: [] };
+  if (start < 0) return { ...NOTHING_AROUND, element: innermost, kind: near.some(hasPointer) ? 'clickable' : 'plain' };
+  let meant = start;
   let end = start;
   let clickable = start > 0 || takesFocus(near[start]) || hasPointer(near[start]);
-  for (let i = start; i + 1 < near.length && !takesFocus(near[i]) && readsTheSame(near[i], near[i + 1]); i++) {
-    if (!takesFocus(near[i + 1]) && !hasPointer(near[i + 1])) continue;
-    end = i + 1;
+  for (let i = start + 1; i < near.length && !takesFocus(near[meant]) && readsTheSame(near[i - 1], near[i]); i++) {
+    if (takesFocus(near[i])) meant = i;
+    else if (!hasPointer(near[i])) continue;
+    end = i;
     clickable = true;
   }
-  const passed = near.slice(0, end);
+  const passed = near.slice(0, end + 1).filter((_, i) => i !== meant);
+  const wrappers = near.slice(meant + 1, end + 1);
   // a picture with a name of its own can still belong to the text next to it
   if (!hasText(near[end]) && near[end + 1]) passed.push(near[end + 1]);
-  return { element: near[end], kind: clickable ? 'clickable' : 'plain', passed };
+  return { element: near[meant], kind: clickable ? 'clickable' : 'plain', passed, wrappers,
+    outside: near.slice(end + 1).filter(hasPointer) };
 }
 
 /** The nearest element made to be used, else what is around the innermost one; null for the empty page. */
@@ -63,12 +73,12 @@ export function targetOf(path: EventTarget[]): Target | null {
   for (let n = parentOf(element); isField(element) && n && isField(n); n = parentOf(n)) element = n;
   // the label of a field stands for the field
   if (element instanceof HTMLLabelElement && element.control && isField(element.control)) element = element.control;
-  return { element, kind: 'control', passed: [] };
+  return { element, kind: 'control', ...NOTHING_AROUND };
 }
 
 /** What Enter or Space on the focused element does if only the page knows about it. */
 export function keyTargetOf(e: Element): Target | null {
   if (isField(e) || matches(e, CLICKED_BY_KEY)) return null;
-  if (matches(e, CONTROL)) return { element: e, kind: 'control', passed: [] };
-  return takesFocus(e) && hasPointer(e) ? { element: e, kind: 'clickable', passed: [] } : null;
+  if (matches(e, CONTROL)) return { element: e, kind: 'control', ...NOTHING_AROUND };
+  return takesFocus(e) && hasPointer(e) ? { element: e, kind: 'clickable', ...NOTHING_AROUND } : null;
 }

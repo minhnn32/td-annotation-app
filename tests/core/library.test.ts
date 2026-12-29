@@ -126,6 +126,35 @@ describe('updateSite', () => {
   });
 });
 
+describe('starting states', () => {
+  const step = (over = {}) => ({ label: '', kind: 'click' as const, role: 'button', selector: '#a', name: 'Cart, empty', visibleText: '2',
+    url: 'http://shop.test/', ...over });
+
+  it('names the steps itself and keeps the start relative to the address', () => {
+    const { lib } = withShop();
+    const { id } = lib.state().sites[0];
+    const steps = [step(), step({ visibleText: 'Add', extra: 1 }), step({ name: '' }), step({ name: '', role: '' })];
+    expect(lib.saveStartState(id, ' Two items ', steps).startStates).toHaveLength(1);
+    lib.updateSite({ ...lib.state().sites[0], baseUrl: 'http://other.test' });
+    const [saved] = new Store(dir).load().sites[0].startStates;
+    expect(saved).toMatchObject({ name: 'Two items', startUrl: '/' });
+    expect(saved.steps.map((s) => s.label)).toEqual(['Cart, empty', 'Add', 'button', 'element']);
+    expect(saved.steps[1]).not.toHaveProperty('extra');
+    expect(lib.removeStartState(id, 'Two items').startStates).toEqual([]);
+    expect(new Store(dir).load().sites[0].startStates).toEqual([]);
+  });
+
+  it('refuses a name that is taken or empty, no steps, and a start elsewhere', () => {
+    const { lib } = withShop();
+    const [site] = lib.state().sites;
+    lib.saveStartState(site.id, 'a', [step()]);
+    expect(() => lib.saveStartState(site.id, 'a', [step()])).toThrow('already a starting state called "a"');
+    expect(() => lib.saveStartState(site.id, ' ', [step()])).toThrow('needs a name');
+    expect(() => lib.saveStartState(site.id, 'b', [])).toThrow('no steps');
+    expect(() => lib.updateSite({ ...site, startStates: [{ name: 'c', startUrl: 'http://evil.test/', steps: [] }] })).toThrow();
+  });
+});
+
 describe('answers', () => {
   const answer = { actions: 'no', reasons: ['bad_label', 'bad_label'], note: 'n', correctedPath: [], updatedAt: '' };
 

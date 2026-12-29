@@ -1,6 +1,6 @@
 import { STATUS_CODES } from 'node:http';
 import { join } from 'node:path';
-import { session, WebContentsView, type DownloadItem, type Event, type LoadURLOptions, type Session, type WebContents } from 'electron';
+import { session, WebContentsView, type DownloadItem, type Event, type Input, type LoadURLOptions, type Session, type WebContents } from 'electron';
 import { isWebAddress } from '../core/patterns';
 import { SITE_GUARD, SITE_HOVER, SITE_LINK, SITE_PROBLEM, SITE_STEP, type BrowserState } from '../shared/api';
 import { shortcutOf, type ShortcutId } from '../shared/shortcuts';
@@ -29,6 +29,9 @@ const REASONS: Record<string, string> = {
   ERR_EMPTY_RESPONSE: 'The website closed the connection without an answer.',
   ERR_CONNECTION_RESET: 'The website closed the connection without an answer.',
 };
+
+export const shortcutFrom = (input: Input): ShortcutId | null => shortcutOf({ code: input.code, ctrl: input.control || input.meta,
+  shift: input.shift, alt: input.alt, composing: input.isComposing, repeat: input.isAutoRepeat });
 
 const prepared = new WeakSet<Session>();
 
@@ -77,6 +80,9 @@ export interface SiteViewEvents {
 export class SiteView {
   readonly view: WebContentsView;
   readonly webContents: WebContents;
+  /** What was last reported. */
+  state: BrowserState = { url: '', title: '', loading: false, waiting: false, pageBefore: false, loginRedirect: false,
+    unchecked: false, canGoBack: false, canGoForward: false };
   private readonly ses: Session;
   /** The page asked for, until it arrives. */
   private opening: string | null = null;
@@ -125,6 +131,13 @@ export class SiteView {
     this.started(url);
     // a failure is reported through did-fail-load
     await this.webContents.loadURL(url, options).catch(() => {});
+  }
+
+  /** Loads the page shown anew, as if it was opened. */
+  restart(url: string): void {
+    this.aimAt(url);
+    this.started(url);
+    this.webContents.reload();
   }
 
   back(): void {
@@ -220,8 +233,7 @@ export class SiteView {
     });
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
-      const id = shortcutOf({ code: input.code, ctrl: input.control || input.meta, shift: input.shift, alt: input.alt,
-        composing: input.isComposing, repeat: input.isAutoRepeat });
+      const id = shortcutFrom(input);
       if (!id) return;
       event.preventDefault();
       this.on.shortcut(id);
@@ -325,12 +337,13 @@ export class SiteView {
     if (this.closed) return;
     const wc = this.webContents;
     const history = wc.navigationHistory;
-    this.on.state({ url: this.error?.url ?? this.opening ?? this.shown, title: wc.getTitle(),
+    this.state = { url: this.error?.url ?? this.opening ?? this.shown, title: wc.getTitle(),
       loading: this.opening !== null || wc.isLoadingMainFrame(), waiting: this.opening !== null,
       ...(this.status && !this.error && this.opening === null && { status: this.status }),
       ...(this.error && { error: this.error.text }), pageBefore: this.error?.pageBefore ?? false,
       unchecked: this.unchecked,
       loginRedirect: this.login === 'sent' && this.opening === null && !this.error,
-      canGoBack: history.canGoBack(), canGoForward: history.canGoForward() });
+      canGoBack: history.canGoBack(), canGoForward: history.canGoForward() };
+    this.on.state(this.state);
   }
 }

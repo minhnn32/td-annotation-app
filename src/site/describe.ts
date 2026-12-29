@@ -13,7 +13,7 @@ export interface Description {
 
 const LONGEST_TEXT = 200;
 const NOT_TYPED_IN = ['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'hidden'];
-const tidy = (text: string): string => text.replace(/\s+/g, ' ').trim();
+export const tidy = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const cut = (text: string): string => tidy(text).slice(0, LONGEST_TEXT).trim();
 
 /** Something to type in or choose from: its content belongs to the user. */
@@ -36,13 +36,20 @@ function shown(e: Element): boolean {
 const scrollsWindow = (e: Element): boolean => e === pageRoot()
   || (e instanceof HTMLBodyElement && getComputedStyle(pageRoot()).overflow === 'visible');
 
-/** Whether something is left of a text box after every ancestor that clips its content. */
-function hasVisibleArea(box: DOMRect, e: Element): boolean {
+/** How to look at the page. `scrolling`: what only has to be scrolled to counts as visible, and so does what has a shape. */
+export interface Look { scrolling?: boolean;
+  /** Stop reading after so many letters. */
+  longest?: number }
+/** What hides an element from view but not from a screen reader. */
+const HIDING = /inset\((50|100)%|circle\(0/;
+
+/** Whether something is left of a box after every ancestor that clips its content. */
+export function hasVisibleArea(box: DOMRect, e: Element, { scrolling = false }: Look = {}): boolean {
   let { left, top, right, bottom } = box;
   for (let n: Element | null = e; n; n = parentOf(n)) {
     const style = getComputedStyle(n);
-    if ((style.clip && style.clip !== 'auto') || (style.clipPath && style.clipPath !== 'none')) return false;
-    if (style.overflow === 'visible' || scrollsWindow(n)) continue;
+    if ((style.clip && style.clip !== 'auto') || (style.clipPath && (scrolling ? HIDING.test(style.clipPath) : style.clipPath !== 'none'))) return false;
+    if (style.overflow === 'visible' || scrollsWindow(n) || (scrolling && /auto|scroll/.test(style.overflow))) continue;
     const clip = boxOf(n);
     [left, top, right, bottom] = [Math.max(left, clip.left), Math.max(top, clip.top), Math.min(right, clip.right),
       Math.min(bottom, clip.bottom)];
@@ -58,16 +65,19 @@ function* textsIn(e: Element): Generator<[Node, Element]> {
   }
 }
 
-function textSeen(e: Element): string {
+function textSeen(e: Element, look: Look = {}): string {
   let text = '';
   let before: Element | null = null;
   const range = newRange();
+  let letters = 0;
   for (const [node, parent] of textsIn(e)) {
+    if (letters > (look.longest ?? Infinity)) break;
     const part = node.textContent ?? '';
     if (part.trim()) {
       if (!shown(parent)) continue;
       range.selectNodeContents(node);
-      if (![...range.getClientRects()].some((box) => hasVisibleArea(box, parent))) continue;
+      if (![...range.getClientRects()].some((box) => hasVisibleArea(box, parent, look))) continue;
+      letters += part.replace(/\s/g, '').length;
     }
     // React writes "Remove (2)" as several texts next to each other
     text += parent === before ? part : ` ${part}`;
@@ -88,12 +98,12 @@ const labelsOf = (e: Element): Element[] => {
   return by.length ? by : [...(e as HTMLInputElement).labels ?? []];
 };
 
-export function visibleText(e: Element): string {
+export function visibleText(e: Element, look?: Look): string {
   if (e instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(e.type)) {
     return cut(e.value || { submit: 'Submit', reset: 'Reset', button: '' }[e.type]!);
   }
-  if (isControl(e)) return cut(labelsOf(e).map(textSeen).join(' ')) || cut(attribute(e, 'placeholder') ?? '');
-  return cut(textSeen(e));
+  if (isControl(e)) return cut(labelsOf(e).map((label) => textSeen(label, look)).join(' ')) || cut(attribute(e, 'placeholder') ?? '');
+  return cut(textSeen(e, look));
 }
 
 const contentName = (e: Element): string => tidy([
@@ -125,9 +135,12 @@ export function namesOf(e: Element): string[] {
   ].map((name) => cut(name || '')).filter(Boolean);
 }
 
+/** The name if it has a letter in it. */
+export const nameWithLetter = (name: string): string | undefined => (/\p{L}/u.test(name) ? name : undefined);
+
 function accessibleName(e: Element): string {
   const names = namesOf(e);
-  return names.find((name) => /\p{L}/u.test(name)) ?? names[0] ?? '';
+  return names.find(nameWithLetter) ?? names[0] ?? '';
 }
 
 const INPUT_ROLES: Record<string, string> = { button: 'button', submit: 'button', reset: 'button', image: 'button',

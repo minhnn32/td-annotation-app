@@ -438,7 +438,7 @@ test('the same field on the next screen of the page is filled in again', async (
   await web.getByLabel('First').pressSequentially('a');
   await web.getByRole('button', { name: 'Next' }).click();
   await web.getByLabel('Second').pressSequentially('b');
-  // both clicks of a button count, but a link leads to the same page twice
+  // both clicks count, also on a link that stays on the page
   await web.getByRole('button', { name: 'Next' }).dblclick();
   await web.getByRole('link', { name: 'Two' }).click();
   await expect(web).toHaveURL(/#two$/);
@@ -446,7 +446,7 @@ test('the same field on the next screen of the page is filled in again', async (
   await web.getByRole('button', { name: 'Open Menu' }).click();
   await expect(steps(page).last()).toContainText('Click');
   await expect.poll(() => shown(page)).toEqual(['Fill in: First', 'Click: Next', 'Fill in: Second', 'Click: Next', 'Click: Next',
-    'Click: Two', 'Click: Two', 'Click: Open Menu']);
+    'Click: Two', 'Click: Two', 'Click: Two', 'Click: Open Menu']);
   await quit(app);
 });
 
@@ -591,4 +591,36 @@ test('closing right after an answer to the question asks again', async ({ site }
   await dialog.getByRole('button', { name: 'Discard' }).click();
   await closed;
   await app.close().catch(() => {});
+});
+
+test('a double click counts once on a link to another address, twice on one to "#" or the same page', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, `<a href="#" id="plus">Plus</a> <a href="/page.html" onclick="event.preventDefault()">Here</a>
+    <a href="#/orders">Orders</a> <a href="/slow.html">Slow</a>`);
+  await web.getByRole('link', { name: 'Plus' }).dblclick();
+  await web.getByRole('link', { name: 'Here' }).dblclick();
+  await web.getByRole('link', { name: 'Orders' }).dblclick();
+  await expect(web).toHaveURL(/#\/orders$/);
+  const { x, y } = (await web.getByRole('link', { name: 'Slow' }).boundingBox())!;
+  await web.mouse.dblclick(x + 5, y + 5);
+  await expect(steps(page).last().getByRole('textbox')).toHaveValue('Slow');
+  site.releaseSlow();
+  await expect(web.getByRole('heading', { name: 'Slow page' })).toBeVisible();
+  expect(await shown(page)).toEqual(['Click: Plus', 'Click: Plus', 'Click: Here', 'Click: Here', 'Click: Orders', 'Click: Slow']);
+  await quit(app);
+});
+
+test('a wrapper with a pointer cursor gives its name to what is inside, and is asked about by its title', async ({ site }) => {
+  const { app, page, web, dataDir } = await recordOn(site, `<style>.p { cursor: pointer }</style>
+    <div class="p" title="Settings"><b id="gear">✕</b></div>
+    <div class="p" title="Delete order"><b id="risky">Order</b> <i>12</i></div>
+    <div class="p" aria-label="Log out"><b id="exit">Leave</b> <i>now</i></div>
+    <div title="Delete order"><b id="calm">Text</b> <i>12</i></div>
+    <script>for (const e of document.querySelectorAll('b')) e.addEventListener('click', () => { document.title += ' ' + e.id; });</script>`, 'no');
+  for (const id of ['gear', 'risky', 'exit', 'calm']) await web.locator(`#${id}`).click();
+  await expect(web).toHaveTitle('Test page gear calm');
+  await expect(steps(page)).toHaveCount(2);
+  await inBar(page, 'Use "Settings"').click();
+  await inBar(page, 'Save path').click();
+  await expect.poll(() => stored(dataDir)).toMatchObject([{ label: 'Settings', name: 'Settings', selector: '#gear' }, { selector: '#calm' }]);
+  await quit(app);
 });

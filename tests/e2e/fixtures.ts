@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { setEnv } from '../env';
 
 const XVFB = join(homedir(), '.local/opt/xvfb/usr');
 
@@ -25,10 +26,9 @@ async function ownDisplay(): Promise<() => Promise<void>> {
     server.once('error', fail);
     server.once('exit', (code) => fail(new Error(`Xvfb ended with ${code}`)));
   });
-  const before = process.env.DISPLAY;
-  process.env.DISPLAY = `:${number}`;
+  const restore = setEnv('DISPLAY', `:${number}`);
   return async () => {
-    process.env.DISPLAY = before;
+    restore();
     const ended = new Promise((done) => { server.once('exit', done); });
     kill();
     await ended;
