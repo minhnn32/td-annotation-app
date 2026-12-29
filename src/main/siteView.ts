@@ -140,6 +140,11 @@ export class SiteView {
     this.webContents.reload();
   }
 
+  /** The address of the page shown, also while another one is on its way. */
+  get shownUrl(): string {
+    return this.shown;
+  }
+
   back(): void {
     this.go(-1);
   }

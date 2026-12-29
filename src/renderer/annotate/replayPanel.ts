@@ -8,6 +8,8 @@ import { attempt, button, h } from '../dom';
 export function replayPanel(leave: () => Promise<boolean>, running: (on: boolean) => void) {
   const { replay } = window.api;
   let progress: ReplayProgress | null = null;
+  /** Set aside for a recording: what still comes from the replay before is not shown. */
+  let shown = false;
   /** Why the app itself stopped the replay. */
   let because = '';
 
@@ -20,7 +22,7 @@ export function replayPanel(leave: () => Promise<boolean>, running: (on: boolean
 
   const isLive = (): boolean => progress !== null && progress.state !== 'ended';
   const stop = (): void => void attempt(() => replay.stop());
-  const close = (): void => { progress = null; render(); };
+  const close = (): void => { shown = false; progress = null; render(); };
   const stopButton = button('■ Stop', stop);
   const continueButton = button('Continue', () => void attempt(() => replay.resume()), { className: 'primary' });
   const closeButton = button('✕', close, { 'aria-label': 'Close', title: 'Close' });
@@ -48,6 +50,7 @@ export function replayPanel(leave: () => Promise<boolean>, running: (on: boolean
   }
 
   const ended = replay.onProgress((next) => {
+    if (!shown) return;
     progress = next.state === 'ended' && because ? { ...next, message: because } : next;
     if (next.state === 'ended') because = '';
     render();
@@ -56,7 +59,9 @@ export function replayPanel(leave: () => Promise<boolean>, running: (on: boolean
   return {
     element,
     async run(start: () => Promise<void>): Promise<void> {
-      if (await leave()) await attempt(start);
+      if (!await leave()) return;
+      shown = true;
+      await attempt(start);
     },
     /** Another transition is shown: what was said about the one before no longer belongs here. */
     select(): void {

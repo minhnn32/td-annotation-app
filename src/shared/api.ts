@@ -72,10 +72,10 @@ export interface RecordingState { active: boolean; steps: RecordedStep[]; warnin
 export interface Wanted { label: string; recorded?: Pick<Step, 'selector' | 'name' | 'visibleText'>;
   /** Put the keyboard there. */
   focus: boolean }
-/** Sent to the website's preload: find, scroll to and highlight an element; wait until the page has reacted to a click;
- * or only remove the highlight. The last two do the same with the highlight. */
-export type SiteRequest = { do: 'find'; wanted: Wanted } | { do: 'settle' } | { do: 'clear' };
-export const FOUND_STATES = ['ready', 'missing', 'covered', 'moving', 'disabled'] as const;
+/** Sent to the website's preload: find, scroll to and highlight an element; wait until the page is quiet, after a click or not;
+ * remove the highlight and give up looking; or only answer. */
+export type SiteRequest = { do: 'find'; wanted: Wanted } | { do: 'settle'; clicked: boolean } | { do: 'clear' } | { do: 'ping' };
+export const FOUND_STATES = ['ready', 'missing', 'covered', 'moving', 'changing', 'disabled'] as const;
 /** What the website's preload answers to "find": untrusted. */
 export interface Found { state: typeof FOUND_STATES[number];
   /** How many elements fit; the first is used. */
@@ -87,14 +87,16 @@ export interface Found { state: typeof FOUND_STATES[number];
   /** Something to type in or choose from. */
   field: boolean;
   /** There are fields that belong to it, so that it probably sends them. */
-  form: boolean }
+  form: boolean;
+  /** It is what was clicked last, and nothing has changed on the page since. */
+  idle: boolean }
 
 /** How a replay ended, or how it is going: `several` when more than one element fitted a step. */
 export type ReplayOutcome = 'done' | 'not_found' | 'several' | 'stopped' | 'needs_input';
 export interface ReplayProgress { title: string; step: number; total: number; outcome: ReplayOutcome; message: string;
   /** Paused: the annotator does something and then continues it. */
   state: 'running' | 'paused' | 'ended';
-  /** Steps for which several elements fitted. */
+  /** What to know besides, such as steps for which several elements fitted. */
   notes: string[];
   /** At the destination, or the starting state is ready. */
   reached: boolean }

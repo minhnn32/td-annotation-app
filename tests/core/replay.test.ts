@@ -8,7 +8,7 @@ import { site, transition } from './make';
 const step = (label: string, over: Partial<Step> = {}): Step =>
   ({ label, kind: 'click', role: 'button', selector: `#${label}`, name: label, visibleText: label, url: 'http://shop.test/', ...over });
 const found = (over: Partial<Found> = {}): Found =>
-  ({ state: 'ready', count: 1, x: 5, y: 6, by: '', field: false, form: false, ...over });
+  ({ state: 'ready', count: 1, x: 5, y: 6, by: '', field: false, form: false, idle: false, ...over });
 
 /** A website on which clicking a label leads to the page given for it. */
 class FakePage implements ReplayPage {
@@ -64,7 +64,7 @@ describe('Replay', () => {
 
   it('says where the steps ended instead', async () => {
     expect(await run(path(['Go']), new FakePage({ Go: '/x' }))).toMatchObject({ outcome: 'done', reached: false,
-      message: 'The steps worked but ended on /x, not /b' });
+      message: 'All steps were done, but the page is /x, not /b' });
   });
 
   it.each<[Partial<Found>, string, string]>([
@@ -133,7 +133,11 @@ describe('Replay', () => {
   it('waits for the answer to the guard, however long, and ends when it is no', async () => {
     const page = new FakePage({ Go: '/b' });
     let answer!: () => void;
-    page.asked = new Promise<void>((resolve) => { answer = () => { page.asked = null; resolve(); }; });
+    const click = page.click;
+    page.click = () => {
+      click();
+      page.asked = new Promise<void>((resolve) => { answer = () => { page.asked = null; resolve(); }; });
+    };
     const ended = replay.start(path(['Go', 'Next']), page);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(last().state).toBe('running');
@@ -152,6 +156,83 @@ describe('Replay', () => {
     expect(last().state).toBe('running');
     page.shown.waiting = false;
     await vi.advanceTimersByTimeAsync(1000);
+    await ended;
+    expect(last().reached).toBe(true);
+  });
+
+  it('is not reached when the page was there before the first step', async () => {
+    const page = new FakePage({ Go: '/b' });
+    page.open = async () => { page.shown.url = 'http://shop.test/b'; };
+    const end = await run(path(['Menu', 'Go']), page);
+    expect(end).toMatchObject({ outcome: 'done', reached: false,
+      message: 'The page was already on /b before step 1: check yourself what the steps did' });
+    expect(end.notes).toContain('The source /a led to /b instead.');
+
+    // the source is an example of the destination too
+    const job = pathJob(site(), transition('/item?id=1', '/item?id={id}', { paths: [['Go']] }), 0);
+    expect(await run(job, new FakePage({ Go: '/item?id=2' }))).toMatchObject({ reached: false, notes: [],
+      message: 'The page was already on /item?id=1 before step 1: check yourself what the steps did' });
+  });
+
+  it('says at which step the destination was reached already', async () => {
+    expect(await run(path(['Go', 'Menu', 'More']), new FakePage({ Go: '/b' }))).toMatchObject({ outcome: 'done', reached: false,
+      message: 'Already reached at step 1 of 3: the later steps may be unneeded' });
+    const end = await run(path(['Go', 'Menu']), new FakePage({ Go: '/b' }, { Menu: { state: 'missing' } }));
+    expect(end).toMatchObject({ outcome: 'not_found', notes: ['The destination was already reached at step 1.'] });
+  });
+
+  it('says that the source led to a login page', async () => {
+    const page = new FakePage({}, { Go: { state: 'missing' } });
+    page.open = async () => { Object.assign(page.shown, { url: 'http://shop.test/login', loginRedirect: true }); };
+    expect((await run(path(['Go']), page)).notes).toEqual(['The source /a led to /login instead. You may have to log in first.']);
+  });
+
+  it('waits until the destination has settled', async () => {
+    const page = new FakePage({ Go: '/b' });
+    const click = page.click;
+    page.click = () => { click(); setTimeout(() => { page.shown.url = 'http://shop.test/login'; }, 400); };
+    expect(await run(path(['Go']), page)).toMatchObject({ reached: false, message: 'All steps were done, but the page is /login, not /b' });
+    const broken = new FakePage({ Go: '/b' });
+    broken.click = () => { click.call(broken); Object.assign(broken.shown, { url: 'http://shop.test/b', status: '404 Not found' }); };
+    expect(await run(path(['Go']), broken)).toMatchObject({ outcome: 'done', reached: false,
+      message: 'The page is /b, but the website answered 404 Not found' });
+  });
+
+  it('stops on another website while steps remain', async () => {
+    const away = (page: FakePage) => { page.click = () => { page.done.push('click'); page.shown.url = 'https://x.com/shop'; }; return page; };
+    const page = away(new FakePage({}));
+    expect(await run(path(['Go', 'Menu']), page)).toMatchObject({ outcome: 'stopped', reached: false,
+      message: 'Step 1 led to another website (x.com)' });
+    expect(page.done.filter((d) => d === 'click')).toHaveLength(1);
+    expect(await run(path(['Go']), away(new FakePage({})))).toMatchObject({ outcome: 'done', message: 'Step 1 led to another website (x.com)' });
+  });
+
+  it('gives a page time to react to a click, and says when it did not', async () => {
+    const page = new FakePage({ Go: '/b' }, { Go: { idle: true } });
+    const ended = replay.start(path(['Next', 'Go']), page);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(page.done).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await ended;
+    expect(last()).toMatchObject({ outcome: 'done', reached: true, notes: ['Step 1: nothing changed on the page after the click.'] });
+  });
+
+  it.each(['2', 'Remove (2)', 'Cart, empty'])('says that %s may depend on the state of the website', async (label) => {
+    const end = await run(path([label]), new FakePage({}, { [label]: { state: 'missing' } }));
+    expect(end.message).toBe(`Step 1: "${label}" not found. This label may depend on the site's state, for example what is in the cart.`);
+  });
+
+  it('waits as long as the website itself shows a message', async () => {
+    const page = new FakePage({ Go: '/b' });
+    let answer!: () => void;
+    const closed = new Promise<void>((resolve) => { answer = resolve; });
+    const ask = page.ask.bind(page);
+    page.ask = async (request) => { if (page.done.length > 1) await closed; return ask(request); };
+    const ended = replay.start(path(['Menu', 'Go']), page);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(last()).toMatchObject({ state: 'running', message: expect.stringContaining('If it shows a message, answer it') });
+    answer();
+    await vi.advanceTimersByTimeAsync(5000);
     await ended;
     expect(last().reached).toBe(true);
   });

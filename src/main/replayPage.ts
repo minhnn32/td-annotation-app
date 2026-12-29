@@ -17,7 +17,10 @@ export class SiteReplayPage implements ReplayPage {
     const wc = site.webContents;
     wc.ipc.on(SITE_ANSWER, (_event, id: unknown, answer: unknown) => this.answers.get(id as number)?.(answer));
     // the page that was asked is gone
-    wc.on('did-navigate', () => { for (const answer of [...this.answers.values()]) answer(null); });
+    const noAnswer = (): void => { for (const answer of [...this.answers.values()]) answer(null); };
+    wc.on('did-navigate', noAnswer);
+    wc.on('render-process-gone', noAnswer);
+    wc.on('destroyed', noAnswer);
     wc.on('before-mouse-event', (_event, { type }) => { if (type === 'mouseDown') this.used(); });
     wc.on('before-input-event', (_event, input) => {
       if (input.type === 'keyDown' && !MODIFIERS.includes(input.key) && !shortcutFrom(input)) this.used();
@@ -28,27 +31,26 @@ export class SiteReplayPage implements ReplayPage {
     return this.site.state;
   }
 
-  async open(url: string): Promise<void> {
-    const [shown] = this.site.state.url.split('#');
-    const opened = this.site.open(url);
+  async open(url: string, wanted: () => boolean): Promise<void> {
+    const isShown = (): boolean => this.site.shownUrl.split('#')[0] === url.split('#')[0];
     // the browser would only go to another place in the page, with its menus still open
-    if (!url.includes('#') || url.split('#')[0] !== shown) return;
+    const samePage = url.includes('#') && isShown();
+    const opened = this.site.open(url);
+    if (!samePage) return;
     await opened;
-    if (!this.site.webContents.isDestroyed()) this.site.restart(url);
+    // the annotator, or the page, can have gone elsewhere in the meantime
+    if (wanted() && isShown() && !this.site.state.waiting && !this.site.webContents.isDestroyed()) this.site.restart(url);
   }
 
-  ask(request: SiteRequest, ms: number): Promise<unknown> {
+  ask(request: SiteRequest): Promise<unknown> {
     const wc = this.site.webContents;
     if (wc.isDestroyed()) return Promise.resolve(null);
     const id = ++this.asked;
     return new Promise((resolve) => {
-      const done = (answer: unknown): void => {
-        clearTimeout(timer);
+      this.answers.set(id, (answer) => {
         this.answers.delete(id);
         resolve(answer);
-      };
-      const timer = setTimeout(() => done(null), ms);
-      this.answers.set(id, done);
+      });
       wc.send(SITE_REQUEST, id, request);
     });
   }

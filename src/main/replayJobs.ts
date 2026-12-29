@@ -18,6 +18,10 @@ export interface ReplayJob {
   sendsForm: boolean;
   /** Without any steps: what the annotator has to do. */
   lastByHand?: string;
+  /** Where it starts, when that is a screen of the diagram. */
+  from?: { screen: string; is(url: string): boolean };
+  /** The website itself, unlike others that a link can lead to. */
+  origin: string;
   to?: { screen: string; reaches(url: string): boolean;
     /** The address as screens are written. */
     shown(url: string): string };
@@ -29,14 +33,15 @@ const FORM = '正常系入力';
 const recordedStep = ({ kind, label, selector, name, visibleText }: Step): ReplayStep =>
   ({ kind, label, recorded: { selector, name, visibleText } });
 
-function between(site: Site, t: Transition): Pick<ReplayJob, 'url' | 'to' | 'name'> {
+function between(site: Site, t: Transition): Pick<ReplayJob, 'url' | 'origin' | 'from' | 'to' | 'name'> {
   const url = resolveUrl(site, t.origin);
   if (!url) throw new Error(`no example page is known for ${t.origin}`);
-  return { url, name: '', to: { screen: t.destination, shown: (at) => pathOnSite(site, at) ?? at,
-    reaches: (at) => {
-      const path = pathOnSite(site, at);
-      return path !== null && matches(t.destination, path);
-    } } };
+  const isOn = (screen: string) => (at: string): boolean => {
+    const path = pathOnSite(site, at);
+    return path !== null && matches(screen, path);
+  };
+  return { url, name: '', origin: new URL(site.baseUrl).origin, from: { screen: t.origin, is: isOn(t.origin) },
+    to: { screen: t.destination, shown: (at) => pathOnSite(site, at) ?? at, reaches: isOn(t.destination) } };
 }
 
 export function pathJob(site: Site, t: Transition, pathIndex: number): ReplayJob {
@@ -59,6 +64,7 @@ export function correctedJob(site: Site, t: Transition, steps: Step[]): ReplayJo
 export function startStateJob(site: Site, name: unknown): ReplayJob {
   const state = site.startStates.find((s) => s.name === name);
   if (!state) throw new Error('that starting state is not known');
-  return { title: 'Starting state', name: `"${state.name}"`, url: site.baseUrl.replace(/\/+$/, '') + state.startUrl,
+  return { title: 'Starting state', name: `"${state.name}"`, origin: new URL(site.baseUrl).origin,
+    url: site.baseUrl.replace(/\/+$/, '') + state.startUrl,
     pauses: true, sendsForm: false, steps: state.steps.map(recordedStep) };
 }

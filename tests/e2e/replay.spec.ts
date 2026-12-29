@@ -1,6 +1,6 @@
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import type { Step, Transition } from '../../src/core/types';
-import type { TestSite } from '../site/server';
+import { startSite, type TestSite } from '../site/server';
 import { address, answer, graphRow, launchApp, move, openShop, pressInSite, row, storedGraph, storedSite, test } from './helpers';
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Replay' });
@@ -47,7 +47,7 @@ test('a path through the menu, by button and by Ctrl+P, changes no answer and no
   await expect(panel(page)).toContainText('✓ Reached the destination');
   // case and spacing; the account needs a login
   await replay(page, 'path 2').click();
-  await expect(panel(page)).toContainText('The steps worked but ended on /, not /inventory.html', { timeout: 10_000 });
+  await expect(panel(page)).toContainText('All steps were done, but the page is /, not /inventory.html', { timeout: 10_000 });
   await expect(panel(page).locator('.failed')).toBeVisible();
   expect(storedGraph(dataDir)).toMatchObject({ answers: {}, screens: {}, status: 'todo' });
   await expect(answer(page, 'Source exists?', 'Yes')).toHaveAttribute('aria-pressed', 'false');
@@ -366,5 +366,113 @@ test('a starting state follows the address of the website, and a taken name keep
   await page.getByRole('button', { name: 'Use this page' }).click();
   await expect.poll(() => storedSite(dataDir)).toMatchObject({ examples: { '/item?id={id}': '/item?id=2' },
     startStates: [{ name: 'Lamp' }, { name: 'Other' }] });
+  await app.close();
+});
+
+test('not reached: a source that redirects, a destination that sends away or answers with an error, another website', async ({ site }) => {
+  const other = await startSite();
+  site.pages['/page.html'] = `<a href="/later.html">Later</a> <a href="/gone.html">Gone</a> <a href="${other.url}/cart.html">Away</a>`;
+  site.pages['/later.html'] = "<script>setTimeout(() => { location.href = '/'; }, 100);</script>";
+  site.pages['/jump.html'] = "<button>Press</button><script>location.replace('/cart.html');</script>";
+  const { app, page } = await openShop(site, [{ name: 'shop', transitions: [move('/page.html', '/later.html', ['Later']),
+    move('/page.html', '/gone.html', ['Gone']), move('/page.html', '/cart.html', ['Away', 'Checkout']),
+    move('/jump.html', '/cart.html', ['Open Menu'])] }]);
+  const ends = async (text: string): Promise<void> => {
+    await replay(page).click();
+    await expect(panel(page)).toContainText(text, { timeout: 10_000 });
+    await expect(panel(page)).not.toContainText('✓');
+  };
+  await ends('All steps were done, but the page is /, not /later.html');
+  await row(page, '→ /gone.html').click();
+  await ends('The page is /gone.html, but the website answered 404 Not found');
+  await row(page, '→ /cart.html').first().click();
+  await ends(`Step 1 led to another website (${new URL(other.url).host})`);
+  await row(page, '→ /cart.html').last().click();
+  await ends('The page was already on /cart.html before step 1');
+  await expect(panel(page)).toContainText('The source /jump.html led to /cart.html instead.');
+  await app.close();
+  await other.close();
+});
+
+test('a stopped replay does not reload a page opened after it', async ({ site }) => {
+  const { app, page, web } = await openShop(site, [{ name: 'shop', transitions: [move('/inventory.html', '/checkout.html'),
+    move('/slow.html#/a', '/cart.html', ['Cart'])] }]);
+  await row(page, '→ /cart.html').click();
+  await expect.poll(() => site.requests).toContain('/slow.html');
+  await replay(page).click();
+  await expect(panel(page)).toContainText('Replaying');
+  await address(page).fill('/cart.html');
+  await address(page).press('Enter');
+  await expect(panel(page)).toContainText('because you went to another page');
+  await expect.poll(() => site.requests).toContain('/cart.html');
+  await expect(web).toHaveURL(`${site.url}/cart.html`);
+  await app.close();
+});
+
+test('redrawn and pulsing elements are clicked, and only the control that is meant', async ({ site }) => {
+  const { app, page, web } = await openOn(site, `<style>@keyframes pulse { to { transform: scale(1.4) } } #pulse { animation: pulse .17s linear infinite alternate }
+      .card { position: relative; width: 300px; height: 90px; border: 1px solid } .card button { position: absolute; inset: 25px 90px }</style>
+    <p id="again"></p><button id="pulse">Pulse</button><div role="link" aria-label="Red lamp" class="card"><button id="favourite">Favourite</button></div>
+    <a href="/cart.html" id="end">End</a><script>
+      const draw = () => { document.getElementById('again').innerHTML = '<a href="#" id="redrawn">Redrawn</a>'; };
+      draw(); setInterval(draw, 400); sessionStorage.log = '';
+      document.addEventListener('click', (e) => { sessionStorage.log += ' ' + (e.target.id || e.target.className); });</script>`,
+  [['Redrawn', 'Pulse', 'Red lamp', 'End']]);
+  await replay(page).click();
+  await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 15_000 });
+  expect(await web.evaluate(() => sessionStorage.log)).toBe(' redrawn pulse card end');
+  await app.close();
+});
+
+test('a screen that changes long after the click, a number that is another one now, and a click without effect', async ({ site }) => {
+  const corrected = [step(site, '#count', 'Remove (2)'), step(site, '#list > a:nth-of-type(1)', 'Item 1'),
+    step(site, '#nothing', 'Nothing'), step(site, '#nothing', 'Nothing'), step(site, '#end', 'End')];
+  const { app, page, web } = await openOn(site, `<p id="list"><a href="#">Item 0</a> <a href="#" onclick="sessionStorage.item = 1">Item 1</a></p>
+    <button id="next">Next</button><button id="count">Remove (3)</button> <button id="nothing">Nothing</button>
+    <a href="/cart.html" id="end">End</a><script>let screen = 1; document.getElementById('next').onclick = () => {
+      const now = screen;
+      setTimeout(() => { if (now === screen) { screen++; if (screen === 3) location.href = '/cart.html';
+        document.title = 'Screen ' + screen; document.getElementById('next').replaceWith(document.getElementById('next')); } }, 1500); };</script>`,
+  [['Next', 'Next']], { corrected });
+  await replay(page).click();
+  await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 15_000 });
+  await expect(panel(page)).not.toContainText('nothing changed');
+  await replay(page, 'your path').click();
+  await expect(panel(page)).toContainText('Step 3: nothing changed on the page after the click.', { timeout: 15_000 });
+  await expect(panel(page)).toContainText('✓ Reached the destination');
+  // in a list the same number is meant, wherever it is now
+  expect(await web.evaluate(() => sessionStorage.item)).toBe('1');
+  await app.close();
+});
+
+test('after Stop nothing more happens in the page, and a recording keeps the replay line away', async ({ site }) => {
+  const { app, page, web } = await openOn(site, '<label>City <input id="city"></label>', [['Never']],
+    { corrected: [step(site, '#city', 'City', { kind: 'submit' })] });
+  await replay(page, 'your path').click();
+  await web.waitForFunction(() => document.getAnimations().length > 0);
+  await inPanel(page, 'Stop').click();
+  await expect(panel(page)).toContainText('Stopped.');
+  // longer than the search that was going on
+  await web.evaluate(() => new Promise((done) => { setTimeout(done, 700); }));
+  expect(await web.evaluate(() => [document.activeElement!.id, document.getAnimations().length])).toEqual(['', 0]);
+
+  await replay(page).click();
+  await expect(panel(page)).toContainText('Step 1 of 1: "Never"');
+  await openStates(page);
+  await states(page).getByRole('button', { name: '● Record new' }).click();
+  await expect(bar(page)).toContainText('Prepare the website');
+  await expect(panel(page)).toBeHidden();
+  await app.close();
+});
+
+test("the website's own question is waited for", async ({ site }) => {
+  const { app, page, web } = await openOn(site, `<button onclick="if (confirm('Sure?')) document.getElementById('end').hidden = false">Ask</button>
+    <a href="/cart.html" id="end" hidden>End</a>`, [['Ask', 'End']]);
+  const asked = web.waitForEvent('dialog');
+  await replay(page).click();
+  const question = await asked;
+  await expect(panel(page)).toContainText('If it shows a message, answer it', { timeout: 10_000 });
+  await question.accept();
+  await expect(panel(page)).toContainText('✓ Reached the destination', { timeout: 10_000 });
   await app.close();
 });
