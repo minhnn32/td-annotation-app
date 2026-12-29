@@ -5,7 +5,7 @@ import type { SiteProblem, SiteStep } from '../shared/api';
 import { describe, isField, type Description } from './describe';
 import { boxOf, focused, isConnected, matches, pathOf, underPointer } from './dom';
 import { riskyName } from './guard';
-import { keyTargetOf, targetOf, type Target } from './target';
+import { CLICKED_BY_KEY, keyTargetOf, targetOf, type Target } from './target';
 
 export interface Reports {
   step(step: SiteStep): void;
@@ -40,7 +40,7 @@ export function startRecorder(report: Reports): () => void {
   /** The element already used with the key that is down. */
   let byKey: Element | null = null;
   /** The field being typed in, already reported. */
-  let typing: { element: Element; place: string } | null = null;
+  let typing: { element: Element; place: string; name: string } | null = null;
   let lastClick: { selector: string; url: string } | null = null;
 
   const send = (kind: StepKind, what: Description, field = false, url = location.href): void =>
@@ -94,7 +94,9 @@ export function startRecorder(report: Reports): () => void {
     });
   });
 
+  let clicks = 0;
   const clicked = (event: MouseEvent): void => {
+    clicks++;
     const path = event.composedPath();
     const down = pressed;
     pressed = null;
@@ -136,7 +138,8 @@ export function startRecorder(report: Reports): () => void {
     if (label?.control && label.control !== path[0]) byLabel = label.control;
     typing = null;
     what ??= describeSafely(target.element);
-    const again = event.detail === 2 && lastClick?.selector === what.selector && lastClick.url === location.href;
+    const again = event.detail === 2 && link !== undefined && lastClick?.selector === what.selector && lastClick.url === location.href;
+    // twice on a link leads to the same page, but twice on "+" adds two
     lastClick = { selector: what.selector, url: location.href };
     if (!again) send('click', what, isField(target.element));
   };
@@ -148,15 +151,24 @@ export function startRecorder(report: Reports): () => void {
   on('input', (event) => {
     const field = pathOf(event.composedPath()[0] as Element).filter(isField).at(-1);
     if (!field || (typing?.element === field && typing.place === place())) return;
-    typing = { element: field, place: place() };
-    send('fill', describeSafely(field), true);
+    const what = describeSafely(field);
+    // a search can write what is typed into the address; the next screen gives the same field another name
+    const same = typing?.element === field && typing.name === what.name;
+    typing = { element: field, place: place(), name: what.name };
+    if (!same) send('fill', what, true);
   });
 
+  /** For a real button or link the browser makes the click, unless the page cancels the key and acts by itself. */
+  const missedIfCancelled = (event: KeyboardEvent): void => {
+    const before = clicks;
+    setTimeout(() => { if (event.defaultPrevented && clicks === before) report.problem('lost'); });
+  };
   on('keydown', (event) => {
     [enterIn, byLabel, byKey, pressed] = [null, null, null, null];
     const e = event.composedPath()[0];
     if (!['Enter', ' '].includes(event.key) || event.isComposing || event.repeat || !(e instanceof Element)) return;
 
+    if (matches(e, CLICKED_BY_KEY) && !isField(e)) return missedIfCancelled(event);
     const target = findTarget(event, () => keyTargetOf(e));
     if (target === 'cancelled') return;
     if (target) {
@@ -187,7 +199,11 @@ export function startRecorder(report: Reports): () => void {
     typing = null;
     send('submit', enter.what, true, enter.url);
   };
-  on('keyup', () => { enterIn = null; });
+  on('keyup', (event) => {
+    enterIn = null;
+    const e = event.composedPath()[0];
+    if (event.key === ' ' && e instanceof Element && matches(e, CLICKED_BY_KEY) && !isField(e)) missedIfCancelled(event);
+  });
   on('submit', () => { if (enterIn) submitted(enterIn); });
 
   // a click into a frame is only noticed because the frame gets the keyboard

@@ -1,9 +1,10 @@
-import { _electron, expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { _electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Graph, Site, Transition } from '../../src/core/types';
 import { startSite, type TestSite } from '../site/server';
+import { test as base, watch } from './fixtures';
 
 export const FIXTURES = resolve(__dirname, '../fixtures/graphs');
 
@@ -22,6 +23,7 @@ export async function launchApp({ dataDir = tempDir(), folder, files, confirm }:
   const chosen = folder ? [folder] : files;
   if (chosen) env.TDA_TEST_DIALOG_PATHS = JSON.stringify(chosen);
   const app = await _electron.launch({ args: ['--no-sandbox', resolve(__dirname, '../..')], env });
+  await watch(app);
   const page = await app.firstWindow();
   return { app, page, dataDir };
 }

@@ -105,23 +105,25 @@ export function recordBar(session: Session, cover: () => () => void) {
   };
 
   /** Asks about a path that is not saved; false when the annotator stays with it. */
-  const leave = async (): Promise<boolean> => {
-    if (asking) return false;
+  const leave = (): Promise<boolean> => new Promise((resolve) => {
+    if (asking) return resolve(false);
     if (!unsaved()) {
       if (draft) end();
-      return true;
+      return resolve(true);
     }
     asking = true;
     const uncover = cover();
-    const live = draft!.mode === 'recording';
-    const choice = await unsavedPathDialog(draft!.mode === 'names' ? 'You changed names in your path.'
-      : `You recorded ${plural(draft!.steps.length, 'step')}.`, live ? 'Keep recording' : 'Go back', whyNot());
-    uncover();
-    asking = false;
-    if (choice === 'save') void save();
-    else if (choice === 'discard') end();
-    return choice !== null;
-  };
+    const { mode, steps } = draft!;
+    unsavedPathDialog(mode === 'names' ? 'You changed names in your path.' : `You recorded ${plural(steps.length, 'step')}.`,
+      mode === 'recording' ? 'Keep recording' : 'Go back', whyNot(), (choice) => {
+        asking = false;
+        uncover();
+        // it can have been discarded in the meantime
+        if (choice === 'save' && draft) void save();
+        else if (choice === 'discard') end();
+        resolve(choice !== null);
+      });
+  });
 
   // ---- steps ----
   interface Row { element: HTMLElement; update(number: number): void }

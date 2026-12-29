@@ -431,16 +431,22 @@ test('Enter and Space that the page handles by itself', async ({ site }) => {
 });
 
 test('the same field on the next screen of the page is filled in again', async ({ site }) => {
-  const { app, page, web } = await recordOn(site, `<div id="form"><label>First <input id="f"></label></div><button id="next">Next</button>
+  const { app, page, web } = await recordOn(site, `<div id="form"><label>First <input id="f"></label></div><button id="next">Next</button> <a href="#two">Two</a>
     <script>document.getElementById('next').onclick = () => { document.querySelector('#form label').firstChild.data = 'Second ';
       document.getElementById('f').value = ''; };</script>`);
   await web.getByLabel('First').dblclick();
   await web.getByLabel('First').pressSequentially('a');
   await web.getByRole('button', { name: 'Next' }).click();
   await web.getByLabel('Second').pressSequentially('b');
+  // both clicks of a button count, but a link leads to the same page twice
   await web.getByRole('button', { name: 'Next' }).dblclick();
-  await expect(steps(page)).toHaveCount(4);
-  expect(await shown(page)).toEqual(['Fill in: First', 'Click: Next', 'Fill in: Second', 'Click: Next']);
+  await web.getByRole('link', { name: 'Two' }).click();
+  await expect(web).toHaveURL(/#two$/);
+  await web.getByRole('link', { name: 'Two' }).dblclick();
+  await web.getByRole('button', { name: 'Open Menu' }).click();
+  await expect(steps(page).last()).toContainText('Click');
+  await expect.poll(() => shown(page)).toEqual(['Fill in: First', 'Click: Next', 'Fill in: Second', 'Click: Next', 'Click: Next',
+    'Click: Two', 'Click: Two', 'Click: Open Menu']);
   await quit(app);
 });
 
@@ -502,4 +508,87 @@ test('names, texts below the first screen and elements inside shadow roots', asy
     return [...document.querySelector(host)!.shadowRoot!.querySelectorAll(inner)].map((e) => e.textContent);
   }), stored(dataDir).slice(1, 3).map((s) => s.selector))).toEqual([['A'], ['B']]);
   await quit(app);
+});
+
+test('inside something with a pointer cursor the element clicked is meant, and all around it is checked', async ({ site }) => {
+  const { app, page, web, dataDir } = await recordOn(site, `<style>.p { cursor: pointer }</style>
+    <div class="p" id="row">Order 12 <span id="del">Delete</span></div>
+    <ul class="p"><li id="orders">Orders</li><li id="help">Help</li></ul>
+    <div class="p" title="Log out"><b id="cross">✕</b></div>
+    <div class="p" id="outer"><div tabindex="0" id="tab"><i id="in">Tab</i></div></div>
+    <script>document.getElementById('del').addEventListener('click', () => { document.title = 'deleted'; });</script>`, 'no');
+  for (const id of ['del', 'orders', 'help', 'cross', 'in']) await web.locator(`#${id}`).click();
+  await expect(steps(page)).toHaveCount(3);
+  expect(await shown(page)).toEqual(['Click: Orders', 'Click: Help', 'Click: Tab']);
+  await expect(web).toHaveTitle('Test page');
+  await inBar(page, 'Save path').click();
+  await expect.poll(() => stored(dataDir).map((s) => s.selector)).toEqual(['#orders', '#help', '#tab']);
+  await quit(app);
+});
+
+test('accepted, a risky word inside a row is stored itself, not the row', async ({ site }) => {
+  const { app, page, web, dataDir } = await recordOn(site,
+    '<div style="cursor: pointer" id="row">Order 12 <span id="del">Delete</span></div>', 'yes');
+  await web.locator('#del').click();
+  await expect(steps(page)).toHaveCount(1);
+  await inBar(page, 'Save path').click();
+  await expect.poll(() => stored(dataDir)).toMatchObject([{ label: 'Delete', selector: '#del' }]);
+  await quit(app);
+});
+
+test('a search that writes the address while typing is one step, a new screen with the same field another', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, `<label>Search <input id="path"></label> <label>Filter <input id="hash"></label>
+    <label><span id="name">First code</span> <input id="code"></label>
+    <script>
+      const on = (id, then) => { document.getElementById(id).oninput = (e) => then(e.target); };
+      on('path', (e) => history.replaceState(null, '', '/find/' + e.value));
+      on('hash', (e) => history.replaceState(null, '', '#q=' + e.value));
+      // goes on to the next screen by itself
+      on('code', (e) => { if (e.value.length === 3) { e.value = ''; history.pushState(null, '', '/second');
+        document.getElementById('name').textContent = 'Second code'; } });
+    </script>`);
+  await web.getByLabel('Search').pressSequentially('lamp');
+  await web.getByLabel('Filter').pressSequentially('lamp');
+  await web.getByLabel('First code').pressSequentially('123');
+  await web.getByLabel('Second code').pressSequentially('45');
+  await web.getByRole('button', { name: 'Open Menu' }).click();
+  await expect(steps(page).last()).toContainText('Click');
+  expect(await shown(page)).toEqual(['Fill in: Search', 'Fill in: Filter', 'Fill in: First code', 'Fill in: Second code',
+    'Click: Open Menu']);
+  await quit(app);
+});
+
+test('a key that the page cancels on a real button is reported as a missing step', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, `<button id="own">Own</button> <button>Plain</button>
+    <script>document.getElementById('own').onkeydown = (e) => { e.preventDefault(); document.title = 'done'; };</script>`);
+  await web.getByRole('button', { name: 'Plain' }).press('Enter');
+  await web.getByRole('button', { name: 'Plain' }).press(' ');
+  await expect(steps(page)).toHaveCount(2);
+  await expect(bar(page).getByRole('alert')).toBeHidden();
+  await web.getByRole('button', { name: 'Own' }).press('Enter');
+  await expect(web).toHaveTitle('done');
+  await expect(bar(page).getByRole('alert')).toContainText('a step is missing');
+  await expect(steps(page)).toHaveCount(2);
+  await quit(app);
+});
+
+test('closing right after an answer to the question asks again', async ({ site }) => {
+  const { app, page, web } = await openAndRecord(site, '/inventory.html', '/cart.html');
+  await web.getByRole('button', { name: 'Open Menu' }).click();
+  await expect(steps(page)).toHaveCount(1);
+  await page.getByRole('button', { name: 'My graphs' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  // the button and the wish to close in one task
+  const cancelled = await page.evaluate(() => {
+    [...document.querySelectorAll<HTMLElement>('dialog button')].find((b) => b.textContent === 'Keep recording')!.click();
+    return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  });
+  expect(cancelled).toBe(true);
+  await expect(dialog).toHaveCount(1);
+  await expect(dialog).toContainText('Your path is not saved');
+  const closed = page.waitForEvent('close');
+  await dialog.getByRole('button', { name: 'Discard' }).click();
+  await closed;
+  await app.close().catch(() => {});
 });

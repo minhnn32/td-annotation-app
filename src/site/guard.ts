@@ -7,8 +7,8 @@ const RISKY = /\b(delete|remove account|buy|purchase|pay|place order|send|log[ -
 const LONGEST_NAME = 40;
 
 /** The name to ask about; null when the click needs no question. */
-export function riskyName({ element, kind }: Target): string | null {
+export function riskyName({ element, kind, passed }: Target): string | null {
   if (kind === 'plain' || isField(element)) return null;
-  return [visibleText(element), ...namesOf(element)]
+  return [element, ...passed].flatMap((e) => [visibleText(e), ...namesOf(e)])
     .find((name) => RISKY.test(name) && (kind === 'control' || name.length <= LONGEST_NAME)) ?? null;
 }

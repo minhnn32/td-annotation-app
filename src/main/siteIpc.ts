@@ -65,7 +65,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
         if (step) recording.add(step);
         else recording.warn('lost');
       },
-      intoFrame: () => recording.warn('frame'),
+      missed: (why) => recording.warn(why),
       arrived: (url, inPage) => recording.arrived(url, inPage),
       allow: (name) => mayClick(win, name),
       gone: (url) => {

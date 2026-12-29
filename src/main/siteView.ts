@@ -63,8 +63,8 @@ export interface SiteViewEvents {
   shortcut(id: ShortcutId): void;
   /** What the website's preload says was done on the page: not checked yet. */
   step(data: unknown): void;
-  /** The annotator clicked into a frame. */
-  intoFrame(): void;
+  /** Something was done on the page that gives no step. */
+  missed(why: 'frame' | 'lost'): void;
   /** Another page is shown, by loading it or inside the page before it. */
   arrived(url: string, inPage: boolean): void;
   /** Asks the annotator before something with this name is clicked. */
@@ -208,7 +208,7 @@ export class SiteView {
       this.on.step(data);
     });
     wc.ipc.on(SITE_PROBLEM, (_event, problem: unknown) => {
-      if (problem === 'frame') this.on.intoFrame();
+      if (problem === 'frame' || problem === 'lost') this.on.missed(problem);
       if (problem !== 'unchecked') return;
       this.unchecked = true;
       this.report();

@@ -102,6 +102,16 @@ const contentName = (e: Element): string => tidy([
     attribute(inner, 'aria-label') ?? attribute(inner, 'alt') ?? attribute(inner, 'title')),
 ].join(' '));
 
+export const hasText = (e: Element): boolean => [...textsIn(e)].some(([node]) => node.textContent?.trim());
+
+/** Whether an element around another one adds nothing to read to it, neither text nor the names of other icons. */
+export function readsTheSame(inner: Element, outer: Element): boolean {
+  const own = attribute(inner, 'aria-label') ?? (inner instanceof HTMLImageElement ? attribute(inner, 'alt') : null)
+    ?? attribute(inner, 'title') ?? '';
+  const length = (text: string): number => text.replace(/\s/g, '').length;
+  return length(contentName(outer)) <= length(contentName(inner) + own);
+}
+
 /** Everything the page calls the element, the best name first. */
 export function namesOf(e: Element): string[] {
   const control = isControl(e);

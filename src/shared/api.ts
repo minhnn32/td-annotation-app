@@ -55,8 +55,9 @@ export interface BrowserState {
 export interface SiteStep extends Omit<Step, 'label'> {
   /** Whether it is about a field, so that a click only goes before typing. */
   field: boolean }
-/** A click could not be checked by the guard and was cancelled, or went into a frame, which is not recorded. */
-export type SiteProblem = 'unchecked' | 'frame';
+/** A click could not be checked by the guard and was cancelled; went into a frame, which is not recorded; or was made by the
+ * page itself for a key, so that no step came of it. */
+export type SiteProblem = 'unchecked' | 'frame' | 'lost';
 /** The label is the visible text, so it can be missing or useless until the annotator gives a name. */
 export interface RecordedStep extends Step { id: number }
 /** Ways to another page that are not actions on the page. */
