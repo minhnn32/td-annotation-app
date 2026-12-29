@@ -52,7 +52,9 @@ export interface FileInfo { fileName: string; annotator: string; exportedAt: str
   graphs: number; total: number }
 export interface AnnotatorScores extends Scores { annotator: string; status: GraphStatus; skipReason: string;
   /** Files these answers come from, and the answers that were not the same in them. */
-  files: number; differed: number }
+  files: number; differed: number;
+  /** The warnings that name this person, so that the scores file carries them. */
+  warnings: string[] }
 export interface GraphScore { fingerprint: string; name: string; transitions: number; screens: number;
   annotators: AnnotatorScores[]; pairs: PairScores[] }
 export interface Combined { files: FileInfo[]; rows: AnswerRow[]; scores: GraphScore[];
@@ -137,16 +139,19 @@ const named = (names: string[]): string => {
 const MIXED = 'If these are two people, their answers are now mixed and the scores are wrong: one of them must export '
   + 'under another name.';
 
+interface Warning { text: string; about: string[] }
+
 /** Names that are probably one person, and one name that is probably two. */
-function warningsOf(loaded: Loaded[], scores: GraphScore[]): string[] {
-  const warnings: string[] = [];
+function warningsOf(loaded: Loaded[], scores: GraphScore[]): Warning[] {
+  const warnings: Warning[] = [];
+  const warn = (text: string, ...about: string[]) => warnings.push({ text, about });
   const annotators = [...new Set(loaded.map((f) => f.annotator))].sort(compare);
   for (const annotator of annotators) {
     const computers = new Set(loaded.filter((f) => f.annotator === annotator).map((f) => f.installation)).size;
     if (computers > 1) {
-      warnings.push(`"${annotator}" appears in files from ${computers === 2 ? 'two' : computers} computers. ${MIXED}`);
+      warn(`"${annotator}" appears in files from ${computers === 2 ? 'two' : computers} computers. ${MIXED}`, annotator);
     } else if (scores.some((g) => g.annotators.some((a) => a.annotator === annotator && a.differed > 0))) {
-      warnings.push(`"${annotator}" appears in files with different answers. ${MIXED}`);
+      warn(`"${annotator}" appears in files with different answers. ${MIXED}`, annotator);
     }
   }
   const alike = new Map<string, string[]>();
@@ -156,7 +161,20 @@ function warningsOf(loaded: Loaded[], scores: GraphScore[]): string[] {
   }
   for (const names of alike.values()) {
     if (names.length > 1) {
-      warnings.push(`${named(names)} look like the same person; they are scored as ${names.length === 2 ? 'two' : names.length}.`);
+      warn(`${named(names)} look like the same person; they are scored as ${names.length === 2 ? 'two' : names.length}.`,
+        ...names);
+    }
+  }
+  // two people can share a computer, so they are only pointed out
+  const computers = new Map<string, Set<string>>();
+  for (const { installation, annotator } of loaded) {
+    computers.set(installation, (computers.get(installation) ?? new Set()).add(annotator));
+  }
+  for (const shared of computers.values()) {
+    const names = [...shared].sort(compare);
+    if (names.length > 1) {
+      warn(`${named(names)} come from the same computer. If this is one person who changed name, they are compared with `
+        + 'themselves: remove the older file.', ...names);
     }
   }
   return warnings;
@@ -226,7 +244,7 @@ export function combine(files: InputFile[]): Combined {
       fingerprint, name, transitions: transitions.length,
       screens: new Set(transitions.flatMap((t) => [t.origin, t.destination])).size,
       annotators: merged.map(({ annotator, graph, files: from, differed }) => ({ annotator, status: graph.status,
-        skipReason: graph.skipReason, files: from, differed, ...scoreAnnotator(graph) })),
+        skipReason: graph.skipReason, files: from, differed, warnings: [], ...scoreAnnotator(graph) })),
       pairs: merged.flatMap((x, i) => merged.slice(i + 1).map((y) => scorePair(x.annotator, x.graph, y.annotator, y.graph))),
     });
   }
@@ -236,6 +254,10 @@ export function combine(files: InputFile[]): Combined {
   for (const [name, n] of shared) {
     if (n > 1) problems.push(`${n} graphs with different transitions are all called "${name}". Each is scored separately.`);
   }
-  const warnings = warningsOf(loaded, scores);
+  const found = warningsOf(loaded, scores);
+  for (const person of scores.flatMap((g) => g.annotators)) {
+    person.warnings = found.filter((w) => w.about.includes(person.annotator)).map((w) => w.text);
+  }
+  const warnings = found.map((w) => w.text);
   return { files: info, rows, scores, warnings, problems: [...warnings, ...problems] };
 }

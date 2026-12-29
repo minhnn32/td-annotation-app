@@ -8,7 +8,7 @@ export type AnswerColumn = typeof ANSWER_COLUMNS[number];
 export const answerColumns: readonly AnswerColumn[] = ANSWER_COLUMNS;
 
 const SCORE_COLUMNS = ['graph', 'fingerprint', 'row', 'annotator', 'annotator_2', 'status', 'measure', 'value', 'numerator',
-  'denominator'] as const;
+  'denominator', 'warning'] as const;
 /** Written by the app itself, so never a formula, also when negative. */
 const NUMBERS: string[] = ['value', 'numerator', 'denominator'];
 
@@ -30,27 +30,30 @@ const decimal = (value: number | null): string => (value === null ? '' : (Math.r
 type Measured = [measure: string, value: string, numerator: string, denominator: string];
 const ratio = (measure: string, { yes, total }: Ratio): Measured =>
   [measure, decimal(total ? yes / total : null), String(yes), String(total)];
-const counted = (measure: string, n: number): Measured => [measure, decimal(n), '', ''];
+const counted = (measure: string, n: number): Measured => [measure, String(n), '', ''];
 const agreed = (name: string, { items, agreed: same, kappa }: Agreement): Measured[] =>
   [ratio(`${name}_agreement`, { yes: same, total: items }), [`${name}_kappa`, decimal(kappa), '', '']];
 
 /** Every number of the Combine page: one line for each, of a person or of a pair. */
 export function toScoresCsv(scores: GraphScore[]): string {
   const rows = scores.flatMap((g) => {
-    const row = (kind: 'score' | 'agreement', annotator: string, second: string, status: string) =>
-      ([measure, value, numerator, denominator]: Measured) => ({ graph: g.name, fingerprint: g.fingerprint, row: kind,
-        annotator, annotator_2: second, status, measure, value, numerator, denominator });
+    const row = (kind: 'score' | 'agreement', annotator: string, second: string, status: string, warnings: string[]) => {
+      const warning = [...new Set(warnings)].join(' ');
+      return ([measure, value, numerator, denominator]: Measured) => ({ graph: g.name, fingerprint: g.fingerprint, row: kind,
+        annotator, annotator_2: second, status, measure, value, numerator, denominator, warning });
+    };
+    const warned = (name: string): string[] => g.annotators.find((a) => a.annotator === name)!.warnings;
     return [
-      ...g.annotators.flatMap(({ annotator, status, files, differed, screens: s, transitions: t }) => [
+      ...g.annotators.flatMap(({ annotator, status, files, differed, warnings, screens: s, transitions: t }) => [
         ratio('transition_precision', t.precision), ratio('origin_exists', t.origin),
         ratio('destination_exists', t.destination), ratio('actions_correct', t.actions), ratio('screen_precision', s.precision),
         counted('cannot_verify_transitions', t.cannotVerify), counted('cannot_access_screens', s.cannotAccess),
         counted('unanswered_transitions', t.unanswered), counted('unanswered_screens', s.unanswered),
         counted('screens_without_right_unit', s.noUnit), counted('transitions', g.transitions), counted('screens', g.screens),
         counted('files', files), counted('answers_different', differed),
-      ].map(row('score', annotator, '', status))),
+      ].map(row('score', annotator, '', status, warnings))),
       ...g.pairs.flatMap((p) => [...agreed('transition', p.verdict), ...agreed('exists', p.exists)]
-        .map(row('agreement', p.a, p.b, ''))),
+        .map(row('agreement', p.a, p.b, '', [...warned(p.a), ...warned(p.b)]))),
     ];
   });
   return toText(SCORE_COLUMNS, rows);

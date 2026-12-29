@@ -43,6 +43,11 @@ describe('export', () => {
     ['/#!/cart;sid=abc123?a=abc123', '/#!/cart?a='],
     ['/#/access_token=abc123&state=abc123', '/#/access_token=&state='],
     ['/a?next=%2Fb%3Fsid%3Dabc123#/x', '/a?next=#/x'],
+    ['/p?abc123==', '/p'],
+    ['/p?abc123=&a=1&abc123==', '/p?a='],
+    ['/#/cart?abc123==', '/#/cart'],
+    ['/#/cb#access_token=abc123', '/#/cb'],
+    ['/#!/cb?x=1#abc123', '/#!/cb?x='],
   ])('keeps nothing of a session in the address %s', (given, kept) => {
     const step_ = file('Aki', [corrected(`http://shop.test${given}`)]).graphs[0].answers[1].correctedPath[0];
     expect(step_.url).toBe(`http://shop.test${kept}`);
@@ -76,8 +81,8 @@ describe('combine', () => {
       { fileName: 'aki.json', annotator: 'Aki', exportedAt: T1, graphs: 1, total: 1 },
       { fileName: 'ben.json', annotator: 'Ben', exportedAt: T2, graphs: 1, total: 1 }]);
     expect(scores).toEqual([{ fingerprint: FINGERPRINT, name: 'shop', transitions: 9, screens: 5,
-      annotators: [{ annotator: 'Aki', status: 'done', skipReason: '', files: 1, differed: 0, ...AKI_SCORES },
-        { annotator: 'Ben', status: 'in_progress', skipReason: '', files: 1, differed: 0, ...BEN_SCORES }],
+      annotators: [{ annotator: 'Aki', status: 'done', skipReason: '', files: 1, differed: 0, warnings: [], ...AKI_SCORES },
+        { annotator: 'Ben', status: 'in_progress', skipReason: '', files: 1, differed: 0, warnings: [], ...BEN_SCORES }],
       pairs: [PAIR] }]);
     // 5 screens and 9 transitions for each
     expect(rows).toHaveLength(28);
@@ -239,6 +244,22 @@ describe('warnings', () => {
     }
   });
 
+  const renamed = (name: string) => `${name} come from the same computer. If this is one person who changed name, `
+    + 'they are compared with themselves: remove the older file.';
+
+  it('are given when one computer exported under two names, who are still scored apart', () => {
+    const { warnings, problems, scores } = combine([input('a', file('Aki', [AKI], T1, 'pc')),
+      input('b', file('Tanaka', [AKI], T2, 'pc'))]);
+    expect(warnings).toEqual([renamed('"Aki" and "Tanaka"')]);
+    expect(problems).toContain(warnings[0]);
+    expect(scores[0].pairs).toEqual([expect.objectContaining({ a: 'Aki', b: 'Tanaka' })]);
+  });
+
+  it('name all who share a computer', () => {
+    const { warnings } = combine(['Aki', 'Ben', 'Chie'].map((n) => input(n, file(n, [AKI], T1, 'pc'))));
+    expect(warnings).toEqual([renamed('"Aki", "Ben" and "Chie"')]);
+  });
+
   it('a file must say which installation made it', () => {
     const { problems } = combine([input('a', { ...file('Aki', [AKI]), installation: undefined })]);
     expect(problems).toEqual(['a: it does not say which installation made it.']);
@@ -263,20 +284,35 @@ describe('scores CSV', () => {
 
   it('has one row for every number of each person and pair', () => {
     const [header, ...rows] = lines();
-    expect(header).toBe('graph,fingerprint,row,annotator,annotator_2,status,measure,value,numerator,denominator');
+    expect(header).toBe('graph,fingerprint,row,annotator,annotator_2,status,measure,value,numerator,denominator,warning');
     const line = (kind: string, who: string, second: string, status: string, rest: string) =>
-      `shop,${FINGERPRINT},${kind},${who},${second},${status},${rest}`;
+      `shop,${FINGERPRINT},${kind},${who},${second},${status},${rest},`;
     const aki = (rest: string) => line('score', 'Aki', '', 'done', rest);
     expect(rows.filter((r) => r.includes(',score,Aki,'))).toEqual([
       aki('transition_precision,0.3333,2,6'), aki('origin_exists,0.8750,7,8'), aki('destination_exists,0.7143,5,7'),
-      aki('actions_correct,0.6667,2,3'), aki('screen_precision,0.5000,2,4'), aki('cannot_verify_transitions,2.0000,,'),
-      aki('cannot_access_screens,1.0000,,'), aki('unanswered_transitions,1.0000,,'), aki('unanswered_screens,0.0000,,'),
-      aki('screens_without_right_unit,0.0000,,'), aki('transitions,9.0000,,'), aki('screens,5.0000,,'),
-      aki('files,1.0000,,'), aki('answers_different,0.0000,,')]);
+      aki('actions_correct,0.6667,2,3'), aki('screen_precision,0.5000,2,4'), aki('cannot_verify_transitions,2,,'),
+      aki('cannot_access_screens,1,,'), aki('unanswered_transitions,1,,'), aki('unanswered_screens,0,,'),
+      aki('screens_without_right_unit,0,,'), aki('transitions,9,,'), aki('screens,5,,'),
+      aki('files,1,,'), aki('answers_different,0,,')]);
     const pair = (rest: string) => line('agreement', 'Aki', 'Ben', '', rest);
     expect(rows.filter((r) => r.includes(',agreement,'))).toEqual([pair('transition_agreement,0.6000,3,5'),
       pair('transition_kappa,0.3750,,'), pair('exists_agreement,0.7500,3,4'), pair('exists_kappa,0.0000,,')]);
     expect(rows).toHaveLength(2 * 14 + 4);
+  });
+
+  it('carries on each line the warnings about its annotator or pair', () => {
+    const csv = toScoresCsv(combine([input('a', file('Aki', [AKI], T1, 'pc')), input('b', file('Tanaka', [AKI], T2, 'pc')),
+      input('c', file('Ben', [BEN], T1, 'pc-2')), input('d', file('ben', [BEN], T1, 'pc-3'))]).scores);
+    const column = (start: string) => new Set(csv.trimEnd().split('\r\n').filter((l) => l.includes(start))
+      .map((l) => l.slice(l.indexOf(',"') + 1)));
+    const same = '"""Aki"" and ""Tanaka"" come from the same computer. If this is one person who changed name, they are '
+      + 'compared with themselves: remove the older file."';
+    const alike = '"""Ben"" and ""ben"" look like the same person; they are scored as two."';
+    expect(column(',score,Aki,')).toEqual(new Set([same]));
+    expect(column(',score,Ben,')).toEqual(new Set([alike]));
+    expect(column(',agreement,Aki,Tanaka,')).toEqual(new Set([same]));
+    // both, in one cell
+    expect(column(',agreement,Aki,Ben,')).toEqual(new Set([`${same.slice(0, -1)} ${alike.slice(1)}`]));
   });
 
   it('leaves n/a empty, keeps a negative number a number and cannot start a formula', () => {
@@ -288,9 +324,9 @@ describe('scores CSV', () => {
     const csv = toScoresCsv(combine([input('a', file('=Aki', [at(g('@shop', 'yes', 'no'))])),
       input('b', file('Ben', [at(g('@shop', 'no', 'yes'))]))]).scores);
     expect(csv.startsWith('\uFEFF')).toBe(true);
-    expect(csv).toContain(`'@shop,${fingerprint(t)},agreement,'=Aki,Ben,,transition_kappa,-1.0000,,\r\n`);
-    expect(csv).toContain(',screen_precision,,0,0\r\n');
-    expect(csv).toContain(',exists_kappa,,,\r\n');
+    expect(csv).toContain(`'@shop,${fingerprint(t)},agreement,'=Aki,Ben,,transition_kappa,-1.0000,,,\r\n`);
+    expect(csv).toContain(',screen_precision,,0,0,\r\n');
+    expect(csv).toContain(',exists_kappa,,,,\r\n');
   });
 });
 

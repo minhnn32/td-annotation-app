@@ -74,7 +74,7 @@ test('two people export, and combining shows the numbers worked out by hand and 
   await dialogReturns(app, scoresCsv);
   await page.getByRole('button', { name: 'Save scores' }).click();
   await expect(page.getByRole('status')).toHaveText(`Saved to ${scoresCsv}`);
-  expect(readFileSync(scoresCsv, 'utf8')).toContain(',agreement,Aki,Ben,,transition_kappa,0.3750,,\r\n');
+  expect(readFileSync(scoresCsv, 'utf8')).toContain(',agreement,Aki,Ben,,transition_kappa,0.3750,,,\r\n');
 
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect(page.getByRole('table')).toHaveCount(0);
@@ -159,5 +159,14 @@ test('one name from two computers is warned about above the scores, and the name
   await expect.poll(() => JSON.parse(readFileSync(out, 'utf8')).annotator).toBe('Aki Sato');
   const { installationId } = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8'));
   expect(JSON.parse(readFileSync(out, 'utf8')).installation).toBe(installationId);
+
+  // the file from before the change is still on the page
+  const older = join(dir, 'older.json');
+  writeFileSync(older, JSON.stringify(exportResults('Aki', [AKI], [site()], '2026-12-01T10:00:00.000Z', installationId)));
+  await page.getByRole('button', { name: 'Combine results' }).click();
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await dialogReturns(app, older, out);
+  await page.getByRole('button', { name: 'Add results files' }).click();
+  await expect(warnings).toContainText('"Aki" and "Aki Sato" come from the same computer.');
   await app.close();
 });
