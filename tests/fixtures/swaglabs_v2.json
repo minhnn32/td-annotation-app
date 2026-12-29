@@ -1,0 +1,577 @@
+[
+ {
+  "role": "user",
+  "origin": "/",
+  "destination": "/inventory.html",
+  "relation": "正常系入力",
+  "label": "",
+  "provenance": "confirmed",
+  "paths": [],
+  "evidence": [
+   "src/pages/Login.jsx:90",
+   "src/pages/Login.jsx:59",
+   "src/utils/Constants.js:13",
+   "src/components/SubmitButton.jsx:8"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/cart.html",
+  "destination": "/checkout-step-one.html",
+  "relation": "ボタンクリック",
+  "label": "Checkout",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Checkout"
+   ]
+  ],
+  "evidence": [
+   "src/pages/Cart.jsx:55",
+   "src/pages/Cart.jsx:62",
+   "src/components/Button.jsx:44",
+   "src/utils/Constants.js:17"
+  ],
+  "cause": "undeclarable"
+ },
+ {
+  "role": "user",
+  "origin": "/cart.html",
+  "destination": "/dynamic-catalog-lazy-load.html",
+  "relation": "ボタンクリック",
+  "label": "Lazy Load",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Lazy Load"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:89",
+   "src/components/DrawerMenu.jsx:95",
+   "src/utils/Constants.js:20",
+   "src/index.jsx:75"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/cart.html",
+  "destination": "/inventory-item.html?id={id}",
+  "relation": "ボタンクリック",
+  "label": "Sauce Labs Backpack",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Sauce Labs Backpack"
+   ]
+  ],
+  "evidence": [
+   "src/pages/Cart.jsx:41",
+   "src/components/CartItem.jsx:37",
+   "src/components/CartItem.jsx:42",
+   "src/utils/Constants.js:15"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/cart.html",
+  "destination": "/inventory.html",
+  "relation": "ボタンクリック",
+  "label": "All Items",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Continue Shopping"
+   ],
+   [
+    "Open Menu",
+    "All Items"
+   ]
+  ],
+  "evidence": [
+   "src/pages/Cart.jsx:45",
+   "src/components/Button.jsx:35",
+   "src/components/DrawerMenu.jsx:55",
+   "src/utils/Constants.js:13"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/checkout-step-one.html",
+  "destination": "/cart.html",
+  "relation": "ボタンクリック",
+  "label": "1",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "1"
+   ],
+   [
+    "Open Menu",
+    "Close Menu",
+    "Open Menu",
+    "1"
+   ]
+  ],
+  "evidence": [
+   "src/components/CartButton.jsx:33",
+   "src/components/CartButton.jsx:35",
+   "src/components/CartButton.jsx:26",
+   "src/utils/Constants.js:16",
+   "src/components/HeaderContainer.jsx:72"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/checkout-step-one.html",
+  "destination": "/dynamic-catalog-lazy-load.html",
+  "relation": "ボタンクリック",
+  "label": "Lazy Load",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Lazy Load"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:89",
+   "src/components/DrawerMenu.jsx:95",
+   "src/components/DrawerMenu.jsx:100",
+   "src/components/DrawerMenu.jsx:87",
+   "src/components/HeaderContainer.jsx:63",
+   "src/utils/Constants.js:20",
+   "src/index.jsx:75"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/checkout-step-one.html",
+  "destination": "/inventory.html",
+  "relation": "ボタンクリック",
+  "label": "All Items",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "All Items"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:55",
+   "src/components/DrawerMenu.jsx:61",
+   "src/utils/Constants.js:13",
+   "src/components/HeaderContainer.jsx:63",
+   "src/pages/CheckOutStepOne.jsx:66"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-lazy-load.html",
+  "destination": "/cart.html",
+  "relation": "ボタンクリック",
+  "label": "1",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "1"
+   ],
+   [
+    "Open Menu",
+    "Close Menu",
+    "Open Menu",
+    "1"
+   ]
+  ],
+  "evidence": [
+   "src/components/CartButton.jsx:33",
+   "src/components/CartButton.jsx:35",
+   "src/utils/Constants.js:16"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-lazy-load.html",
+  "destination": "/dynamic-catalog-slider.html",
+  "relation": "ボタンクリック",
+  "label": "Slider",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Slider"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:115",
+   "src/components/DrawerMenu.jsx:121",
+   "src/utils/Constants.js:22"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-lazy-load.html",
+  "destination": "/dynamic-catalog-spinner.html",
+  "relation": "ボタンクリック",
+  "label": "Spinner",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Lazy Load",
+    "Spinner"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:102",
+   "src/components/DrawerMenu.jsx:108",
+   "src/utils/Constants.js:21",
+   "src/components/HeaderContainer.jsx:63",
+   "src/pages/DynamicCatalogLazyLoad.jsx:40"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-lazy-load.html",
+  "destination": "/inventory.html",
+  "relation": "ボタンクリック",
+  "label": "All Items",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "All Items"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:55",
+   "src/components/DrawerMenu.jsx:61",
+   "src/utils/Constants.js:13",
+   "src/pages/DynamicCatalogLazyLoad.jsx:40"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-slider.html",
+  "destination": "/cart.html",
+  "relation": "ボタンクリック",
+  "label": "1",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "1"
+   ],
+   [
+    "Open Menu",
+    "Close Menu",
+    "Open Menu",
+    "1"
+   ]
+  ],
+  "evidence": [
+   "src/components/CartButton.jsx:26",
+   "src/components/CartButton.jsx:33",
+   "src/components/CartButton.jsx:35",
+   "src/utils/Constants.js:16"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-slider.html",
+  "destination": "/inventory.html",
+  "relation": "ボタンクリック",
+  "label": "All Items",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Show Sauce Labs Bike Light",
+    "Show Sauce Labs Fleece Jacket",
+    "Show Sauce Labs Bolt T-Shirt",
+    "Show Sauce Labs Onesie",
+    "Open Menu",
+    "All Items"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:55",
+   "src/components/DrawerMenu.jsx:61",
+   "src/utils/Constants.js:13",
+   "src/components/HeaderContainer.jsx:63",
+   "src/pages/DynamicCatalogSlider.jsx:26"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-spinner.html",
+  "destination": "/cart.html",
+  "relation": "ボタンクリック",
+  "label": "1",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "1"
+   ],
+   [
+    "Open Menu",
+    "Close Menu",
+    "Open Menu",
+    "1"
+   ]
+  ],
+  "evidence": [
+   "src/components/CartButton.jsx:26",
+   "src/components/CartButton.jsx:35",
+   "src/utils/Constants.js:16"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-spinner.html",
+  "destination": "/dynamic-catalog-lazy-load.html",
+  "relation": "ボタンクリック",
+  "label": "Lazy Load",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Lazy Load"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:89",
+   "src/components/DrawerMenu.jsx:95",
+   "src/utils/Constants.js:20",
+   "src/index.jsx:74"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-spinner.html",
+  "destination": "/dynamic-catalog-slider.html",
+  "relation": "ボタンクリック",
+  "label": "Slider",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Close Menu",
+    "Open Menu",
+    "Dynamic Catalog",
+    "Slider"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:115",
+   "src/components/DrawerMenu.jsx:121",
+   "src/components/DrawerMenu.jsx:87",
+   "src/components/HeaderContainer.jsx:63",
+   "src/utils/Constants.js:22"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/dynamic-catalog-spinner.html",
+  "destination": "/inventory.html",
+  "relation": "ボタンクリック",
+  "label": "All Items",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "All Items"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:55",
+   "src/components/DrawerMenu.jsx:61",
+   "src/utils/Constants.js:13",
+   "src/components/HeaderContainer.jsx:63",
+   "src/pages/DynamicCatalogSpinner.jsx:32"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/inventory-item.html?id={id}",
+  "destination": "/cart.html",
+  "relation": "ボタンクリック",
+  "label": "1",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "1"
+   ]
+  ],
+  "evidence": [
+   "src/components/CartButton.jsx:33",
+   "src/components/CartButton.jsx:35",
+   "src/components/CartButton.jsx:26",
+   "src/utils/Constants.js:16"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/inventory-item.html?id={id}",
+  "destination": "/dynamic-catalog-lazy-load.html",
+  "relation": "ボタンクリック",
+  "label": "Lazy Load",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Lazy Load"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:89",
+   "src/components/DrawerMenu.jsx:95",
+   "src/utils/Constants.js:20",
+   "src/index.jsx:75",
+   "src/components/HeaderContainer.jsx:63"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/inventory-item.html?id={id}",
+  "destination": "/dynamic-catalog-spinner.html",
+  "relation": "ボタンクリック",
+  "label": "Spinner",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Spinner"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:102",
+   "src/components/DrawerMenu.jsx:108",
+   "src/components/DrawerMenu.jsx:113",
+   "src/components/HeaderContainer.jsx:63",
+   "src/utils/Constants.js:21",
+   "src/index.jsx:79"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/inventory-item.html?id={id}",
+  "destination": "/inventory.html",
+  "relation": "ボタンクリック",
+  "label": "All Items",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Back to products"
+   ],
+   [
+    "Open Menu",
+    "All Items"
+   ]
+  ],
+  "evidence": [
+   "src/pages/InventoryItem.jsx:144",
+   "src/pages/InventoryItem.jsx:60",
+   "src/components/DrawerMenu.jsx:61",
+   "src/utils/Constants.js:13"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/inventory.html",
+  "destination": "/cart.html",
+  "relation": "ボタンクリック",
+  "label": "1",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "1"
+   ],
+   [
+    "Cart, empty"
+   ]
+  ],
+  "evidence": [
+   "src/components/CartButton.jsx:33",
+   "src/components/CartButton.jsx:35",
+   "src/utils/Constants.js:16",
+   "src/components/HeaderContainer.jsx:72"
+  ],
+  "cause": "missing_declaration"
+ },
+ {
+  "role": "user",
+  "origin": "/inventory.html",
+  "destination": "/dynamic-catalog-lazy-load.html",
+  "relation": "ボタンクリック",
+  "label": "Lazy Load",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Open Menu",
+    "Dynamic Catalog",
+    "Lazy Load"
+   ]
+  ],
+  "evidence": [
+   "src/components/DrawerMenu.jsx:89",
+   "src/components/DrawerMenu.jsx:95",
+   "src/utils/Constants.js:20",
+   "src/index.jsx:75"
+  ],
+  "cause": "unreachable_by_tagged"
+ },
+ {
+  "role": "user",
+  "origin": "/inventory.html",
+  "destination": "/inventory-item.html?id={id}",
+  "relation": "ボタンクリック",
+  "label": "Sauce Labs Backpack",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "View details for Sauce Labs Backpack"
+   ],
+   [
+    "Add to cart",
+    "Open Menu",
+    "Sauce Labs Backpack"
+   ]
+  ],
+  "evidence": [
+   "src/components/InventoryListItem.jsx:139",
+   "src/components/InventoryListItem.jsx:144",
+   "src/components/InventoryListItem.jsx:77",
+   "src/utils/Constants.js:15",
+   "src/index.jsx:55"
+  ],
+  "cause": "missing_declaration"
+ }
+]

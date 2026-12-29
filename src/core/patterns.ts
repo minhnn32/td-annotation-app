@@ -1,0 +1,60 @@
+import type { Site } from './types';
+
+const PLACEHOLDER = /\{[^{}]+\}/;
+
+export const isPattern = (p: string): boolean => PLACEHOLDER.test(p);
+
+function decode(s: string): string {
+  try {
+    return decodeURI(s);
+  } catch {
+    return s;
+  }
+}
+
+/** Path, query and hash of an absolute or relative URL: the host is dropped. */
+function location(url: string): string {
+  const u = new URL(url, 'http://localhost');
+  return u.pathname + u.search + u.hash;
+}
+
+const split = (s: string, mark: string): [string, string | undefined] => {
+  const at = s.indexOf(mark);
+  return at < 0 ? [s, undefined] : [s.slice(0, at), s.slice(at + 1)];
+};
+
+function partMatches(pattern: string, value: string): boolean {
+  const source = pattern
+    .split(/(\{[^{}]+\})/)
+    .map((piece, i) => (i % 2 ? '[^/?&#]+' : piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    .join('');
+  return new RegExp(`^${source}$`).test(value);
+}
+
+/** Matches "path?query"; a pattern without a query accepts any query. */
+function pathMatches(pattern: string, value: string): boolean {
+  const [path, query] = split(pattern, '?');
+  const [valuePath, valueQuery] = split(value, '?');
+  if (!partMatches(path, valuePath)) return false;
+  return query === undefined || (valueQuery !== undefined && partMatches(query, valueQuery));
+}
+
+export function matches(pattern: string, url: string): boolean {
+  const [before, hash] = split(decode(pattern), '#');
+  const [valueBefore, valueHash] = split(decode(location(url)), '#');
+  if (!pathMatches(before, valueBefore)) return false;
+  return hash === undefined || (valueHash !== undefined && pathMatches(hash, valueHash));
+}
+
+/** The address to open for a screen; null for a pattern without a remembered example. */
+export function resolveUrl(site: Site, screen: string): string | null {
+  let path = screen;
+  if (isPattern(screen)) {
+    const example = site.examples[screen];
+    if (!example) return null;
+    // An absolute example moves with the site's address.
+    if (!example.startsWith('/')) return new URL(location(example), site.baseUrl).href;
+    path = example;
+  }
+  return site.baseUrl.replace(/\/+$/, '') + path;
+}

@@ -1,0 +1,27 @@
+{
+  "name": "td-annotation-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop app for checking screen transition diagrams against live websites",
+  "main": "out/main/main.js",
+  "scripts": {
+    "setup": "npm install && node node_modules/electron/install.js",
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "npm run build && playwright test tests/e2e --pass-with-no-tests",
+    "start": "npm run build && electron ."
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "cytoscape": "^3.35.1"
+  }
+}

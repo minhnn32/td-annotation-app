@@ -1,0 +1,74 @@
+import type { Graph, Site, Transition } from './types';
+import { fingerprint, parseDiagram } from './validate';
+
+export interface ImportFile { relPath: string; text: string | null; readError?: string }
+export type ImportResult = 'new' | 'already_in_list' | 'restore_hidden' | 'name_clash' | 'invalid';
+export interface ImportRow { relPath: string; name: string; siteName: string; baseUrl: string; count: number;
+  result: ImportResult; message: string; selected: boolean; fingerprint: string; transitions: Transition[] }
+
+export function isIgnored(relPath: string): boolean {
+  const path = relPath.toLowerCase();
+  return !path.endsWith('.json') || /\.gold(\.rejected|\.meta)?\.json$/.test(path);
+}
+
+const fileName = (relPath: string): string => relPath.split(/[\\/]/).pop()!.replace(/\.json$/i, '');
+
+/** The known site with the longest name that starts the file name, up to a separator. */
+function siteOf(name: string, sites: Site[]): Site | undefined {
+  return sites
+    .filter((s) => name.startsWith(s.name) && /^([-_.]|$)/.test(name.slice(s.name.length)))
+    .sort((a, b) => b.name.length - a.name.length)[0];
+}
+
+function freeName(name: string, taken: Set<string>): string {
+  let n = 2;
+  while (taken.has(`${name}-${n}`)) n++;
+  return `${name}-${n}`;
+}
+
+export function planImport(files: ImportFile[], sites: Site[], graphs: Graph[]): ImportRow[] {
+  const wanted = files.filter((f) => !isIgnored(f.relPath));
+  const inList = new Map(graphs.map((g) => [g.fingerprint, g]));
+  const names = new Set(graphs.map((g) => g.name));
+  // a suggested name must not be the name of another file of this import either
+  const reserved = new Set([...names, ...wanted.map((f) => fileName(f.relPath))]);
+  const seen = new Map<string, string>();   // fingerprint -> first file with that content
+
+  return wanted.map((file): ImportRow => {
+    const name = fileName(file.relPath);
+    const invalid = (message: string): ImportRow => ({ relPath: file.relPath, name, siteName: '', baseUrl: '',
+      count: 0, result: 'invalid', message, selected: false, fingerprint: '', transitions: [] });
+    if (file.text === null) return invalid(file.readError ?? 'the file could not be read');
+    const parsed = parseDiagram(file.text);
+    if (!parsed.ok) return invalid(`not a diagram: ${parsed.error}`);
+
+    const { transitions } = parsed;
+    const print = fingerprint(transitions);
+    const site = siteOf(name, sites);
+    const row: ImportRow = { relPath: file.relPath, name, siteName: site?.name ?? name, baseUrl: site?.baseUrl ?? '',
+      count: transitions.length, result: 'new', message: 'new', selected: true, fingerprint: print, transitions };
+
+    const same = inList.get(print);
+    const earlier = seen.get(print);
+    seen.set(print, earlier ?? file.relPath);
+    if (same?.hidden) {
+      if (earlier === undefined) {
+        return { ...row, result: 'restore_hidden', message: 'removed from my list before: import to restore it' };
+      }
+    } else if (same) {
+      return { ...row, result: 'already_in_list', selected: false, message: `already in my list as "${same.name}"` };
+    }
+    if (earlier !== undefined) {
+      return { ...row, result: 'already_in_list', selected: false, message: `same content as ${earlier}` };
+    }
+    if (names.has(name)) {
+      const free = freeName(name, reserved);
+      names.add(free);
+      reserved.add(free);
+      return { ...row, name: free, result: 'name_clash', selected: false,
+        message: `same name as "${name}", different content: suggested name "${free}"` };
+    }
+    names.add(name);
+    return row;
+  });
+}
