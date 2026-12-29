@@ -3,13 +3,14 @@ import { combine, exportResults, MAX_RESULTS_BYTES, resultsFileName, toCsv, toSc
   from '../../src/core/results';
 import { fingerprint } from '../../src/core/validate';
 import type { Graph, Step } from '../../src/core/types';
+import { readResults } from '../../src/core/resultsRead';
 import { AKI, AKI_SCORES, BEN, BEN_SCORES, FINGERPRINT, PAIR, TRANSITIONS } from './example';
 import { actions, graph, screens, site, transition } from './make';
 
 const T1 = '2026-12-02T10:00:00.000Z';
 const T2 = '2026-12-03T10:00:00.000Z';
 const file = (annotator: string, graphs: Graph[], now = T1, installation = `id-of-${annotator}`): ResultsFile =>
-  exportResults(annotator, graphs, [site()], now, installation);
+  exportResults(annotator, graphs, [site()], now, installation).file;
 const input = (fileName: string, data: unknown) => ({ fileName, text: JSON.stringify(data) });
 const two = () => [input('aki.json', file('Aki', [AKI])), input('ben.json', file('Ben', [BEN], T2))];
 const step = (url: string): Step =>
@@ -21,7 +22,7 @@ describe('export', () => {
   it('holds what was answered and nothing of the website session', () => {
     const private_ = site({ examples: { '/item/{id}': '/item/7' },
       startStates: [{ name: 'logged in', startUrl: '/', steps: [step('http://shop.test/login')] }] });
-    const out = exportResults('Aki', [{ ...AKI, hidden: true, importedAt: 'then' }], [private_], T1, 'id-1');
+    const { file: out } = exportResults('Aki', [{ ...AKI, hidden: true, importedAt: 'then' }], [private_], T1, 'id-1');
     expect(out).toEqual({ format: 'td-results', version: 1, annotator: 'Aki', installation: 'id-1', exportedAt: T1, graphs: [{
       fingerprint: FINGERPRINT, name: 'shop', site: { name: 'shop', baseUrl: 'http://shop.test' }, transitions: TRANSITIONS,
       status: 'done', skipReason: '', screens: AKI.screens, answers: AKI.answers }] });
@@ -32,6 +33,38 @@ describe('export', () => {
     expect(url('http://shop.test/cart?x=1#/a')).toBe('http://shop.test/cart?x=#/a');
     expect(url('http://me:secret@shop.test/cart')).toBe('http://shop.test/cart');
     expect(url('https://login.other.test/?token=abc')).toBe('');
+  });
+
+  it('keeps the pages of paths recorded before the address of the website changed', () => {
+    const moved = site({ baseUrl: 'https://www.shop.test', former: ['http://shop.test', 'http://shop.test:8080/shop'] });
+    const url = (from: string) => exportResults('Aki', [corrected(from)], [moved], T1, 'id').file.graphs[0].answers[1].correctedPath[0].url;
+    expect(url('http://shop.test/cart?x=1')).toBe('https://www.shop.test/cart?x=');
+    expect(url('http://shop.test:8080/shop/cart')).toBe('https://www.shop.test/cart');
+    expect(url('https://www.shop.test/cart')).toBe('https://www.shop.test/cart');
+    expect(url('https://login.other.test/cart')).toBe('');
+  });
+
+  it('carries how a path was recorded, and reading checks it', () => {
+    const recorded = corrected('http://shop.test/');
+    const read = (known: object) => {
+      recorded.answers[1] = { ...recorded.answers[1], ...known };
+      return readResults('a.json', JSON.stringify(file('Aki', [recorded])));
+    };
+    // from before it was kept
+    expect(read({}).file!.graphs[0].answers[1]).not.toHaveProperty('pathReached');
+    expect(read({ pathReached: 'no', pathByHand: true }).file!.graphs[0].answers[1]).toMatchObject({ pathReached: 'no', pathByHand: true });
+    for (const bad of [{ pathReached: 'x' }, { pathReached: 'no', pathByHand: 1 }]) {
+      expect(read(bad).problems).toEqual(['a.json, "shop": left out, because an answer about a transition is not valid.']);
+    }
+  });
+
+  it('leaves out a graph that cannot be exported, and names it', () => {
+    const lost = graph({ name: 'lost', siteId: 'gone' });
+    const odd = graph({ name: 'odd', answers: { 0: {} as never } });
+    const { file: out, skipped } = exportResults('Aki', [lost, AKI, odd], [site()], T1, 'id');
+    expect(out.graphs.map((g) => g.name)).toEqual(['shop']);
+    expect(skipped).toEqual([{ name: 'lost', reason: 'the address of its website is missing from the saved data' },
+      { name: 'odd', reason: 'its saved answers cannot be read' }]);
   });
 
   it.each([
@@ -124,7 +157,7 @@ describe('combine', () => {
   });
 
   it('says when a graph was checked against different addresses', () => {
-    const elsewhere = exportResults('Ben', [BEN], [site({ baseUrl: 'http://10.0.0.1' })], T2, 'id-of-Ben');
+    const elsewhere = exportResults('Ben', [BEN], [site({ baseUrl: 'http://10.0.0.1' })], T2, 'id-of-Ben').file;
     expect(combine([input('a', file('Aki', [AKI])), input('b', elsewhere)]).problems)
       .toEqual(['"shop" was checked against different website addresses: http://shop.test (Aki), http://10.0.0.1 (Ben).']);
   });

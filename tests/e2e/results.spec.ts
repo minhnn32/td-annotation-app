@@ -111,7 +111,7 @@ test('a file chosen again is read anew, and another of the same name is told apa
   mkdirSync(join(dir, 'other'));
   const second = join(dir, 'other', 'r.json');
   const write = (path: string, annotator: string) => writeFileSync(path, JSON.stringify(
-    exportResults(annotator, [AKI], [site()], '2026-12-02T10:00:00.000Z', 'pc')));
+    exportResults(annotator, [AKI], [site()], '2026-12-02T10:00:00.000Z', 'pc').file));
   write(first, 'Aki');
   write(second, 'Ben');
   const { app, page } = await launchApp({ dataDir: seed('http://shop.test', []), files: [first] });
@@ -134,7 +134,7 @@ test('one name from two computers is warned about above the scores, and the name
   const dir = tempDir();
   const out = join(dir, 'mine.json');
   const theirs = join(dir, 'theirs.json');
-  writeFileSync(theirs, JSON.stringify(exportResults('Aki', [BEN], [site()], '2026-12-02T10:00:00.000Z', 'another-pc')));
+  writeFileSync(theirs, JSON.stringify(exportResults('Aki', [BEN], [site()], '2026-12-02T10:00:00.000Z', 'another-pc').file));
   const dataDir = seed('http://shop.test', [marked(AKI)]);
   const { app, page } = await launchApp({ dataDir, files: [out] });
   const exportAll = page.getByRole('button', { name: 'Export results' }).first();
@@ -162,7 +162,7 @@ test('one name from two computers is warned about above the scores, and the name
 
   // the file from before the change is still on the page
   const older = join(dir, 'older.json');
-  writeFileSync(older, JSON.stringify(exportResults('Aki', [AKI], [site()], '2026-12-01T10:00:00.000Z', installationId)));
+  writeFileSync(older, JSON.stringify(exportResults('Aki', [AKI], [site()], '2026-12-01T10:00:00.000Z', installationId).file));
   await page.getByRole('button', { name: 'Combine results' }).click();
   await page.getByRole('button', { name: 'Start over' }).click();
   await dialogReturns(app, older, out);

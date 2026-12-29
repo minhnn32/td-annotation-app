@@ -1,8 +1,8 @@
 // The IPC handlers behind window.api.browser, recording, replay and startStates, and where the website view sits in the window.
 import { app, dialog, type BrowserWindow } from 'electron';
-import type { Transition } from '../core/types';
+import type { Reached, Transition } from '../core/types';
 import type { Library } from '../core/library';
-import { isWebAddress, matches, pathOnSite, resolveUrl } from '../core/patterns';
+import { isWebAddress, onScreen, resolveUrl } from '../core/patterns';
 import { BROWSER_CHANNELS, BROWSER_SHORTCUT, BROWSER_STATE, RECORDING_CHANGE, RECORDING_CHANNELS, REPLAY_CHANNELS, REPLAY_PROGRESS,
   START_STATE_CHANNELS, type Rect } from '../shared/api';
 import { handle } from './ipc';
@@ -71,6 +71,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
     if (current?.siteId === siteId) return;
     drop();
     const site = new SiteView(siteId, {
+      address: () => library.site(siteId).baseUrl,
       state: (state) => { if (!win.isDestroyed()) win.webContents.send(BROWSER_STATE, state); },
       step: (data) => {
         const step = toSiteStep(data);
@@ -108,6 +109,15 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
     current = { siteId, site, page: new SiteReplayPage(site, { used: () => replay.used(), question: () => question }) };
     win.contentView.addChildView(site.view);
     place();
+  };
+
+  /** The address found while the website was used; the replay and the recording ask for it whenever a page arrives. */
+  const moved = (): string | null => current?.site.movedTo ?? null;
+  library.onSiteChange = (site, isMoved) => {
+    if (!isMoved || current?.siteId !== site.id) return;
+    replay.stop('Stopped, because the address of the website was changed.');
+    current.site.addressChanged();
+    recording.siteChanged();
   };
 
   const view = (): SiteView => {
@@ -164,7 +174,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
   };
 
   /** Opens a page and records what is done from there. */
-  const record = async (what: string, url: string, reaches: (url: string) => boolean): Promise<void> => {
+  const record = async (what: string, url: string, reaches: (url: string) => Reached): Promise<void> => {
     replay.stop('Stopped, because a recording was started.');
     await resetting;
     recording.prepare(reaches);
@@ -182,10 +192,8 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
       const source = resolveUrl(site, transition.origin);
       if (!source) throw new Error(`no example page is known for ${transition.origin}`);
       recordsState = false;
-      await record('source', source, (url) => {
-        const path = pathOnSite(site, url);
-        return path !== null && matches(transition.destination, path);
-      });
+      // the address of the website can be corrected while recording
+      await record('source', source, (url) => onScreen(library.site(site.id), transition.destination, url, moved()));
     },
     stop: () => recording.stop(),
     addHover: () => view().hover(),
@@ -203,15 +211,15 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
   handle(win, REPLAY_CHANNELS, {
     runPath: (fingerprint, index, pathIndex) => {
       const { transition, site } = transitionOf(fingerprint, index);
-      return run(site.id, pathJob(site, transition, pathIndex as number));
+      return run(site.id, pathJob(site, transition, pathIndex as number, moved));
     },
     runCorrected: (fingerprint, index) => {
       const { graph, transition, site } = transitionOf(fingerprint, index);
-      return run(site.id, correctedJob(site, transition, graph.answers[index as number]?.correctedPath ?? []));
+      return run(site.id, correctedJob(site, transition, graph.answers[index as number]?.correctedPath ?? [], moved));
     },
     runStartState: (siteId, name) => {
       const site = library.site(siteId);
-      return run(site.id, startStateJob(site, name));
+      return run(site.id, startStateJob(site, name, moved));
     },
     resume: () => replay.resume(),
     stop: () => replay.stop(),
@@ -222,7 +230,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
       const site = library.site(siteId);
       mustBeOpen(site.id);
       recordsState = true;
-      await record('home', `${site.baseUrl.replace(/\/+$/, '')}/`, () => false);
+      await record('home', `${site.baseUrl.replace(/\/+$/, '')}/`, () => 'no');
     },
     save: (name) => {
       if (!current || !recordsState) throw new Error('no starting state was recorded');

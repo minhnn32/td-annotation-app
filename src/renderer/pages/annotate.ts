@@ -114,7 +114,9 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
       + 'The path of the diagram and your answers stay.', 'Delete');
     uncover();
     // it may be open under Edit names
-    if (agreed && await recorder.leave()) void session.setTransition(i, { correctedPath: [] });
+    if (agreed && await recorder.leave()) {
+      void session.setTransition(i, { correctedPath: [], pathReached: undefined, pathByHand: undefined });
+    }
   };
 
   const count = h('span', { className: 'count' });
@@ -228,8 +230,15 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
     });
   };
   const step = (run: () => Promise<void>) => () => void attempt(run);
-  const siteBar = browserBar(session.site, { open: openUrl, logIn: openHome, reset: () => void reset(),
-    back: step(browser.back), forward: step(browser.forward), reload: step(browser.reload) }, states.toggle);
+  const useAddress = (baseUrl: string): void => void attempt(async () => {
+    const site = { ...session.site, baseUrl };
+    await window.api.updateSite(site);
+    session.site = site;
+    card.render();
+    recorder.render();
+  });
+  const siteBar = browserBar(() => session.site, { open: openUrl, logIn: openHome, reset: () => void reset(),
+    back: step(browser.back), forward: step(browser.forward), reload: step(browser.reload), useAddress }, states.toggle);
   const onState = (state: BrowserState): void => {
     siteBar.show(state);
     area.show(state);
@@ -282,7 +291,7 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   };
 
   show(h('div', { className: 'annotate' }, left, divider(left, area.cover),
-    h('div', { className: 'site' }, siteBar.element, states.panel, siteBar.login, siteBar.unchecked, area.element, replays.element,
+    h('div', { className: 'site' }, siteBar.element, states.panel, siteBar.moved, siteBar.login, siteBar.unchecked, area.element, replays.element,
       recorder.element)));
   window.addEventListener('keydown', onKey);
   window.addEventListener('beforeunload', saveBeforeClosing);

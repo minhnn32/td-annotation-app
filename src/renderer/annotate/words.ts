@@ -1,7 +1,7 @@
 // The words shown for stored answers and relations.
 import type { Verdict } from '../../core/answers';
 import type { Granularity, Reason, ScreenAnswer, ScreenExists, Transition, Ync } from '../../core/types';
-import type { ByHand } from '../../shared/api';
+import type { ByHand, RecordingState } from '../../shared/api';
 
 export { KIND, pathText, stepsText } from '../../core/stepText';
 
@@ -26,6 +26,9 @@ export const BY_HAND: Record<ByHand, string> = { address: 'an address or a butto
 export const NOT_RECORDED = { lost: 'An action could not be recorded: a step is missing here.',
   full: 'The path has reached the largest number of steps, so later actions are not recorded.',
   frame: 'You clicked in a part of the page that is a page of its own (a frame). What you do there is not recorded.' };
+export const UNSURE: Record<NonNullable<RecordingState['unsure']>, string> = {
+  address: 'Not sure: the page is the right one, but at another address. See the message above the website.',
+  deleted: 'Not sure whether the steps that are left lead to the destination.' };
 
 export function screenAnswerText(a: ScreenAnswer): string {
   const answer = a.exists === 'error_page' || a.exists === 'redirect' ? `No (${EXISTS[a.exists].toLowerCase()})`

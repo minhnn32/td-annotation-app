@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPattern, matches, pathOnSite, resolveUrl } from '../../src/core/patterns';
+import { isPattern, matches, movedAddress, onScreen, pathOnSite, resolveUrl } from '../../src/core/patterns';
 import { site } from './make';
 
 describe('isPattern', () => {
@@ -79,5 +79,42 @@ describe('pathOnSite', () => {
     expect(pathOnSite(site(), 'http://other.test/item')).toBeNull();
     expect(pathOnSite(site({ baseUrl: 'http://shop.test/app' }), 'http://shop.test/apple')).toBeNull();
     expect(pathOnSite(site(), '')).toBeNull();
+  });
+});
+
+describe('movedAddress', () => {
+  it.each([
+    ['http://shop.test', '/a', 'https://www.shop.test/a', 'https://www.shop.test'],
+    ['http://shop.test', '/a?x=1', 'https://shop.test/a?x=1#top', 'https://shop.test'],
+    ['http://shop.test', '/', 'https://www.shop.test/', 'https://www.shop.test'],
+    ['http://shop.test', '/a', 'https://shop.test/a/', 'https://shop.test'],
+    ['http://shop.test/app', '/a', 'https://shop.test/app/a', 'https://shop.test/app'],
+    ['http://shop.test', '/a', 'http://shop.test:8080/a', 'http://shop.test:8080'],
+    // the same address, or another page of it
+    ['http://shop.test', '/a', 'http://shop.test/a', null],
+    ['http://shop.test', '/a', 'http://shop.test/b', null],
+    // a sign-in host, also one that has a page of the same name
+    ['http://shop.test', '/a', 'https://login.test/', null],
+    ['http://shop.test', '/', 'https://login.test/?next=%2F', null],
+    ['http://shop.test', '/login', 'https://login.test/login?service=shop', null],
+    ['http://shop.test', '/a', 'about:blank', null],
+  ])('%s, %s opened, %s arrived: %s', (baseUrl, path, arrived, expected) => {
+    expect(movedAddress({ baseUrl }, baseUrl + path, arrived)).toBe(expected);
+  });
+
+  it('says nothing about a page that is not of the website', () => {
+    expect(movedAddress(site(), 'http://other.test/a', 'https://other.test/a')).toBeNull();
+    expect(movedAddress(site(), '', 'https://www.shop.test/a')).toBeNull();
+  });
+});
+
+describe('onScreen', () => {
+  it('is unsure about the same path at the address where the website answers', () => {
+    const at = (url: string, moved: string | null = 'https://www.shop.test') => onScreen(site(), '/item?id={id}', url, moved);
+    expect(at('http://shop.test/item?id=4')).toBe('yes');
+    expect(at('https://www.shop.test/item?id=4')).toBe('unsure');
+    expect(at('https://www.shop.test/item')).toBe('no');
+    expect(at('https://login.test/item?id=4')).toBe('no');
+    expect(at('https://www.shop.test/item?id=4', null)).toBe('no');
   });
 });

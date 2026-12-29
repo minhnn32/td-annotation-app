@@ -1,4 +1,4 @@
-import type { Site } from './types';
+import type { Reached, Site } from './types';
 
 const PLACEHOLDER = /\{[^{}]+\}/;
 
@@ -68,7 +68,7 @@ export function resolveUrl(site: Site, screen: string): string | null {
 }
 
 /** The path of a page below the website's address, in the form screens are written; null for a page elsewhere. */
-export function pathOnSite(site: Site, url: string): string | null {
+export function pathOnSite(site: Pick<Site, 'baseUrl'>, url: string): string | null {
   if (!URL.canParse(url)) return null;
   const base = new URL(site.baseUrl);
   const page = new URL(url);
@@ -77,3 +77,33 @@ export function pathOnSite(site: Site, url: string): string | null {
   if (page.pathname !== prefix && !page.pathname.startsWith(`${prefix}/`)) return null;
   return (page.pathname.slice(prefix.length) || '/') + page.search + page.hash;
 }
+
+/** Path without a last "/", and query. */
+const pageIn = (url: string): string => {
+  const { pathname, search } = new URL(url);
+  return pathname.replace(/\/+$/, '') + search;
+};
+
+/**
+ * The address at which the website really answers: `asked`, a page of the website, was opened and the same page arrived from
+ * another one, as from https://www.… A sign-in service answers with a page or parameters of its own: then null.
+ */
+export function movedAddress(site: Pick<Site, 'baseUrl'>, asked: string, arrived: string): string | null {
+  if (pathOnSite(site, asked) === null || !isWebAddress(arrived)) return null;
+  const { origin } = new URL(arrived);
+  const base = new URL(site.baseUrl);
+  if (origin === base.origin || pageIn(asked) !== pageIn(arrived)) return null;
+  return origin + base.pathname.replace(/\/+$/, '');
+}
+
+/** Whether a page is this screen: unsure about the right path at `moved`, the other address at which the website answers. */
+export function onScreen(site: Pick<Site, 'baseUrl'>, screen: string, url: string, moved: string | null): Reached {
+  const isAt = (baseUrl: string): boolean => {
+    const path = pathOnSite({ baseUrl }, url);
+    return path !== null && matches(screen, path);
+  };
+  return isAt(site.baseUrl) ? 'yes' : moved !== null && isAt(moved) ? 'unsure' : 'no';
+}
+
+export const movedText = (site: Pick<Site, 'baseUrl'>, moved: string): string =>
+  `This website answers at ${moved}, but its address here is ${site.baseUrl}.`;

@@ -21,22 +21,41 @@ export interface ResultsFile { format: 'td-results'; version: 1; annotator: stri
   installation: string; exportedAt: string; graphs: ResultsGraph[] }
 
 /** Only what is named here leaves the computer: no example pages, starting states or anything of the website session. */
+function exportGraph(g: Graph, site: Site): ResultsGraph {
+  // the address of a page elsewhere, such as a login service, can carry what belongs to the session
+  const onSite = (step: Step): Step => {
+    // recorded before the address of the website changed, it is still a page of the website
+    const path = [site.baseUrl, ...site.former ?? []].map((baseUrl) => pathOnSite({ baseUrl }, step.url)).find((p) => p !== null);
+    return { ...step, selector: cleanSelector(step.selector),
+      url: path === undefined ? '' : site.baseUrl.replace(/\/+$/, '') + cleanAddress(path) };
+  };
+  return { fingerprint: g.fingerprint, name: g.name, site: { name: site.name, baseUrl: site.baseUrl },
+    transitions: g.transitions, status: g.status, skipReason: g.skipReason, screens: g.screens,
+    answers: Object.fromEntries(Object.entries(g.answers).map(
+      ([i, a]) => [i, { ...a, correctedPath: a.correctedPath.map(onSite) }])) };
+}
+
+/** A graph that is not in the file, and why. */
+export interface SkippedGraph { name: string; reason: string }
+
+/** One graph that cannot be exported does not keep the others back. */
 export function exportResults(annotator: string, graphs: Graph[], sites: Site[], now: string,
-  installation: string): ResultsFile {
-  return { format: 'td-results', version: 1, annotator, installation, exportedAt: now, graphs: graphs.map((g) => {
+  installation: string): { file: ResultsFile; skipped: SkippedGraph[] } {
+  const skipped: SkippedGraph[] = [];
+  const exported = graphs.flatMap((g): ResultsGraph[] => {
     const site = sites.find((s) => s.id === g.siteId);
-    if (!site) throw new Error(`the address of the website of "${g.name}" is missing from the saved data`);
-    // the address of a page elsewhere, such as a login service, can carry what belongs to the session
-    const onSite = (step: Step): Step => {
-      const path = pathOnSite(site, step.url);
-      return { ...step, selector: cleanSelector(step.selector),
-        url: path === null ? '' : site.baseUrl.replace(/\/+$/, '') + cleanAddress(path) };
-    };
-    return { fingerprint: g.fingerprint, name: g.name, site: { name: site.name, baseUrl: site.baseUrl },
-      transitions: g.transitions, status: g.status, skipReason: g.skipReason, screens: g.screens,
-      answers: Object.fromEntries(Object.entries(g.answers).map(
-        ([i, a]) => [i, { ...a, correctedPath: a.correctedPath.map(onSite) }])) };
-  }) };
+    if (!site) {
+      skipped.push({ name: g.name, reason: 'the address of its website is missing from the saved data' });
+      return [];
+    }
+    try {
+      return [exportGraph(g, site)];
+    } catch {
+      skipped.push({ name: g.name, reason: 'its saved answers cannot be read' });
+      return [];
+    }
+  });
+  return { skipped, file: { format: 'td-results', version: 1, annotator, installation, exportedAt: now, graphs: exported } };
 }
 
 export function resultsFileName(annotator: string, day: Date): string {

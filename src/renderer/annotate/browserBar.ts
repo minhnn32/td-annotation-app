@@ -1,9 +1,12 @@
+import { movedText } from '../../core/patterns';
 import type { Site } from '../../core/types';
 import type { BrowserState } from '../../shared/api';
 import { button, h } from '../dom';
 
 export interface BrowserBarActions { open(url: string): void; logIn(): void; reset(): void;
-  back(): void; forward(): void; reload(): void }
+  back(): void; forward(): void; reload(): void;
+  /** Makes this the address of the website. */
+  useAddress(address: string): void }
 
 /** What was typed as an address: a path belongs to the website, and http:// may be left out. */
 export function typedAddress(site: Site, text: string): string {
@@ -12,8 +15,8 @@ export function typedAddress(site: Site, text: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`;
 }
 
-/** `more` comes after "Log in". */
-export function browserBar(site: Site, actions: BrowserBarActions, more: HTMLElement) {
+/** `site` gives the website as it is now; `more` comes after "Log in". */
+export function browserBar(site: () => Site, actions: BrowserBarActions, more: HTMLElement) {
   const address = h('input', { 'aria-label': 'Address', autocomplete: 'off', spellcheck: false });
   const back = button('←', actions.back, { 'aria-label': 'Back', title: 'Back', disabled: true });
   const forward = button('→', actions.forward, { 'aria-label': 'Forward', title: 'Forward', disabled: true });
@@ -22,14 +25,16 @@ export function browserBar(site: Site, actions: BrowserBarActions, more: HTMLEle
   const status = h('span', { className: 'http-status', hidden: true, title: 'The answer of the website' });
   const login = h('p', { className: 'login-banner', role: 'alert', hidden: true });
   const unchecked = h('p', { className: 'login-banner', role: 'alert', hidden: true });
+  const moved = h('p', { className: 'login-banner moved', role: 'alert', hidden: true });
   let url = '';
+  let movedTo: string | undefined;
 
   const element = h('div', { className: 'browser-bar' },
     back, forward, reload,
     h('form', { onsubmit: (event: Event) => {
       event.preventDefault();
       if (!address.value.trim()) return;
-      actions.open(typedAddress(site, address.value));
+      actions.open(typedAddress(site(), address.value));
       address.blur();
     } }, address, loading),
     status,
@@ -42,6 +47,7 @@ export function browserBar(site: Site, actions: BrowserBarActions, more: HTMLEle
     element,
     login,
     unchecked,
+    moved,
     show(state: BrowserState): void {
       url = state.url;
       if (document.activeElement !== address) address.value = url;
@@ -60,6 +66,11 @@ export function browserBar(site: Site, actions: BrowserBarActions, more: HTMLEle
         + 'something, or logs you out.' : '';
       if (unchecked.textContent !== cancelled) unchecked.textContent = cancelled;
       unchecked.hidden = !cancelled;
+      if (state.movedTo === movedTo) return;
+      movedTo = state.movedTo;
+      moved.hidden = !movedTo;
+      moved.replaceChildren(...(movedTo ? [h('span', {}, movedText(site(), movedTo)),
+        button(`Use ${movedTo}`, () => actions.useAddress(movedTo!), { title: 'Your answers, paths and login stay' })] : []));
     },
   };
 }

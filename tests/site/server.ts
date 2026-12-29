@@ -12,6 +12,8 @@ export interface TestSite {
   requests: string[];
   /** More pages, by path: the HTML of the body. */
   pages: Record<string, string>;
+  /** Sends the visitor to another address before anything else, as a website does that answers only at https://www.… */
+  redirect: (host: string, path: string) => string | null;
   /** Lets every /slow.html that is waiting be answered. */
   releaseSlow(): void;
   close(): Promise<void>;
@@ -86,6 +88,8 @@ export async function startSite(port = 0): Promise<TestSite> {
     const go = (to: string, cookie?: string) =>
       res.writeHead(302, { location: to, ...(cookie && { 'set-cookie': `${cookie}; Path=/; Max-Age=3600` }) }).end();
 
+    const elsewhere = site.redirect(req.headers.host ?? '', req.url!);
+    if (elsewhere) return void go(elsewhere);
     if (req.method === 'POST') {
       const data = await form(req);
       if (url.pathname === '/login') {
@@ -158,10 +162,11 @@ export async function startSite(port = 0): Promise<TestSite> {
   const server = createServer((req, res) => void answer(req, res));
   await new Promise<void>((resolve) => { server.listen(port, '127.0.0.1', resolve); });
   const releaseSlow = () => { for (const release of slow) release(); slow = []; };
-  return {
+  const site: TestSite = {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
     pages,
+    redirect: () => null,
     releaseSlow,
     close: () => new Promise((resolve) => {
       releaseSlow();
@@ -169,4 +174,5 @@ export async function startSite(port = 0): Promise<TestSite> {
       server.close(() => resolve());
     }),
   };
+  return site;
 }

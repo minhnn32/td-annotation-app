@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './fixtures';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FIXTURES, graphRow, importFixtures, launchApp, previewRow, start, tempDir } from './helpers';
+import { FIXTURES, graphRow, importFixtures, launchApp, move, previewRow, seed, start, tempDir } from './helpers';
 
 test('the name is asked once and remembered after a restart', async () => {
   const first = await launchApp();
@@ -131,6 +131,67 @@ test('a damaged data file does not stop the app and is named in a banner', async
   const { app, page } = await launchApp({ dataDir });
   await expect(page.getByRole('heading', { name: 'My graphs' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('graphs/abc.json');
+  await expect(page.getByRole('alert')).toContainText('If a graph is missing from the list, import its diagram again.');
+  // closed for as long as the app runs
+  await page.getByRole('button', { name: 'Close message' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Combine results' }).click();
+  await page.getByRole('button', { name: '← My graphs' }).click();
+  await expect(page.getByRole('heading', { name: 'My graphs' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await app.close();
+});
+
+test('a graph file that is in use or from a newer version is named, left alone, and back after a restart', async () => {
+  const t = [move('/a', '/b')];
+  const dataDir = seed('http://shop.test', [{ name: 'shop', transitions: t }, { name: 'other', transitions: t }, { name: 'later', transitions: t }]);
+  const file = (n: number) => join(dataDir, 'graphs', `g${n}.json`);
+  copyFileSync(file(0), `${file(0)}.bak`);
+  writeFileSync(file(0), JSON.stringify({ ...JSON.parse(readFileSync(file(0), 'utf8')), name: 'shop', status: 'done' }));
+  writeFileSync(file(2), JSON.stringify({ version: 2, name: 'later' }));
+  // on Windows another program would hold it
+  chmodSync(file(0), 0);
+  const { app, page } = await launchApp({ dataDir });
+  const banner = page.getByRole('alert');
+  await expect(banner).toContainText('The saved file of "shop" (graphs/g0.json) could not be read');
+  await expect(banner).toContainText('restart the app');
+  await expect(banner).toContainText('"later" (graphs/g2.json) was made by a newer version of the app');
+  await expect(banner).not.toContainText('damaged');
+  await expect(graphRow(page, 'other')).toBeVisible();
+  await expect(graphRow(page, 'shop')).toHaveCount(0);
+  await app.close();
+  chmodSync(file(0), 0o600);
+  const again = await launchApp({ dataDir });
+  await expect(graphRow(again.page, 'shop')).toContainText('done');
+  await expect(graphRow(again.page, 'later')).toHaveCount(0);
+  await again.app.close();
+  expect(readFileSync(file(2), 'utf8')).toBe('{"version":2,"name":"later"}');
+});
+
+test('a damaged list of websites is made again from the graphs, and a graph without one does not stop the export', async () => {
+  const t = [move('/a', '/b')];
+  const site = { id: 's1', name: 'shop', baseUrl: 'http://shop.test' };
+  const dataDir = seed('http://shop.test', [{ name: 'shop', transitions: t, site }, { name: 'lost', siteId: 's2', transitions: t }]);
+  writeFileSync(join(dataDir, 'sites.json'), 'broken');
+  const out = join(dataDir, 'out.json');
+  const { app, page } = await launchApp({ dataDir, files: [out] });
+  await expect(page.getByRole('alert')).toContainText('sites.json');
+  await expect(page.getByRole('alert')).toContainText('names and addresses of your websites were taken from');
+  await expect(page.getByRole('alert')).not.toContainText('import its diagram again');
+  await expect(page.getByRole('group').filter({ hasText: 'http://shop.test' })).toContainText('shop');
+  await page.getByRole('button', { name: 'Export results' }).first().click();
+  await expect(page.getByText(`Saved 1 graph to ${out}`)).toBeVisible();
+  await expect(page.getByText('Not in the file: "lost" (the address of its website is missing from the saved data).')).toBeVisible();
+  const text = readFileSync(out, 'utf8');
+  expect(JSON.parse(text).graphs).toHaveLength(1);
+  // one value on each line, to look through before sharing it
+  expect(text).toContain('\n  "annotator": "Aki",\n');
+  // nothing to save
+  await page.getByRole('checkbox', { name: 'Select lost' }).check();
+  await page.getByRole('button', { name: 'Export results' }).last().click();
+  await expect(page.getByRole('alert').filter({ hasText: 'That did not work' })).toContainText('"lost" (the address of its website is missing');
+  await graphRow(page, 'shop').getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('navigation', { name: 'Transitions' })).toBeVisible();
   await app.close();
 });
 

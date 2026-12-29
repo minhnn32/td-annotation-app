@@ -30,9 +30,14 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
   const saved = h('p', { className: 'saved', role: 'status' });
   const exportAll = button('Export results', () => exportGraphs(null));
   const exportGraphs = (fingerprints: string[] | null) => void attempt(async () => {
-    saved.textContent = '';
+    saved.replaceChildren();
     const done = await window.api.results.export(fingerprints);
-    if (done) saved.textContent = `Saved ${plural(done.graphs, 'graph')} to ${done.path}`;
+    if (!done) return;
+    saved.replaceChildren(h('span', {}, `Saved ${plural(done.graphs, 'graph')} to ${done.path}`));
+    if (done.skipped.length) {
+      saved.append(h('span', { className: 'problem' },
+        `Not in the file: ${done.skipped.map(({ name, reason }) => `"${name}" (${reason})`).join(', ')}.`));
+    }
   });
 
   const siteOf = (g: GraphSummary): Site | undefined => state.sites.find((s) => s.id === g.siteId);

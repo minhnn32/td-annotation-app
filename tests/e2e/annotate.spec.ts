@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { startSite, type TestSite } from '../site/server';
 import { address, answer, graphRow, launchApp, move, openShop as open, pressInSite, row, seed, sitePage, siteVisible, storedGraph,
-  test, type Seeded } from './helpers';
+  storedSite, test, type Seeded } from './helpers';
 
 const SHOP = [
   move('/inventory.html', '/cart.html', ['Cart']),
@@ -263,8 +263,7 @@ test('a pattern gets its example from the page that is open', async ({ site }) =
   await expect(web).toHaveURL(`${site.url}/inventory.html`);
   await page.getByRole('button', { name: 'Open destination' }).click();
   await expect(web).toHaveURL(`${site.url}/item?id=1`);
-  const { readFileSync } = await import('node:fs');
-  expect(JSON.parse(readFileSync(`${dataDir}/sites.json`, 'utf8'))[0].examples).toEqual({ '/item?id={id}': '/item?id=1' });
+  expect(storedSite(dataDir).examples).toEqual({ '/item?id={id}': '/item?id=1' });
   await app.close();
 });
 

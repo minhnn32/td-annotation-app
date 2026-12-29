@@ -2,7 +2,9 @@
 import type { Suggestions } from '../core/answers';
 import type { ImportRow } from '../core/importPlan';
 import type { Combined } from '../core/results';
-import type { Graph, GraphStatus, ScreenAnswer, Site, Step, TransitionAnswer } from '../core/types';
+import type { SkippedGraph } from '../core/results';
+import type { Unusable } from '../core/store';
+import type { Graph, GraphStatus, Reached, ScreenAnswer, Site, Step, TransitionAnswer } from '../core/types';
 import type { ShortcutId } from './shortcuts';
 
 /** What the graph list needs to know about a graph; the transitions stay in the main process. */
@@ -10,7 +12,9 @@ export interface GraphSummary { fingerprint: string; name: string; siteId: strin
   skipReason: string; hidden: boolean; done: number; total: number;
   /** Whether any question of the graph has been answered. */
   started: boolean }
-export interface AppState { annotator: string; sites: Site[]; graphs: GraphSummary[]; damaged: string[] }
+export interface AppState { annotator: string; sites: Site[]; graphs: GraphSummary[]; 
+  /** Files that were damaged: their backup was loaded, if there was one. */
+  damaged: string[]; unusable: Unusable[] }
 
 export type PreviewRow = Omit<ImportRow, 'transitions'>;
 export interface Preview { rows: PreviewRow[]; ignored: number; unreadableFolders: string[] }
@@ -52,6 +56,8 @@ export interface BrowserState {
   unchecked: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** The page is at another address than the website has here; this is the address the website should have. */
+  movedTo?: string;
 }
 
 /** An action on the website, as its preload reports it: untrusted, and never with the text typed into a field. */
@@ -65,11 +71,13 @@ export type SiteProblem = 'unchecked' | 'frame' | 'lost';
 export interface RecordedStep extends Step { id: number }
 /** Ways to another page that are not actions on the page. */
 export type ByHand = 'address' | 'back' | 'forward' | 'reload';
-/** Also: an action that could not be recorded, or that came after the last step there is room for. */
-export type RecordingWarning = ByHand | 'lost' | 'full' | 'frame';
+/** Also: an action that could not be recorded, or that came after the last step there is room for; a deleted step. */
+export type RecordingWarning = ByHand | 'lost' | 'full' | 'frame' | 'deleted';
 export interface RecordingState { active: boolean; steps: RecordedStep[]; warnings: RecordingWarning[];
   /** The steps led to the destination, and it is the page shown. */
-  reached: boolean }
+  reached: Reached;
+  /** Why it is unsure: the page is at another address of the website, or a step was deleted. */
+  unsure?: 'address' | 'deleted' }
 
 /** One step of a replay to find on the page: by what was recorded, or by the label a diagram gives. */
 export interface Wanted { label: string; recorded?: Pick<Step, 'selector' | 'name' | 'visibleText'>;
@@ -168,7 +176,7 @@ export type CombineView = Omit<Combined, 'rows'>;
 
 interface ResultsMethods {
   /** Saves these graphs, or with null all that are neither removed nor skipped. Null when the dialog was closed. */
-  export(fingerprints: string[] | null): Promise<{ graphs: number; path: string } | null>;
+  export(fingerprints: string[] | null): Promise<{ graphs: number; path: string; skipped: SkippedGraph[] } | null>;
   /** The files chosen so far, combined. */
   get(): Promise<CombineView>;
   /** Asks for more files. */

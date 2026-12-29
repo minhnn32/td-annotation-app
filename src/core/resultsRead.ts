@@ -1,5 +1,5 @@
 // Reads one results file. It comes from another computer, so nothing in it is taken on trust.
-import { EXISTS, GRANULARITY, REASONS, STATUSES, STEP_KINDS, YNC } from './library';
+import { EXISTS, GRANULARITY, REACHED, REASONS, STATUSES, STEP_KINDS, YNC } from './library';
 import type { ResultsFile, ResultsGraph } from './results';
 import type { ScreenAnswer, Step, TransitionAnswer } from './types';
 import { fingerprint, parseDiagram } from './validate';
@@ -44,10 +44,13 @@ function readStep(v: unknown): Step {
 
 function readAnswer(v: unknown): TransitionAnswer {
   need(isObject(v) && optional(YNC, v.actions) && Array.isArray(v.reasons) && v.reasons.every((r) => oneOf(REASONS, r))
-    && isText(v.note) && Array.isArray(v.correctedPath) && isTime(v.updatedAt), 'an answer about a transition is not valid');
+    && isText(v.note) && Array.isArray(v.correctedPath) && isTime(v.updatedAt)
+    && optional(REACHED, v.pathReached) && optional([true, false], v.pathByHand), 'an answer about a transition is not valid');
   const answer: TransitionAnswer = { reasons: v.reasons, note: v.note, correctedPath: v.correctedPath.map(readStep),
     updatedAt: v.updatedAt };
   if (v.actions) answer.actions = v.actions;
+  if (v.pathReached) answer.pathReached = v.pathReached;
+  if (v.pathByHand !== undefined) answer.pathByHand = v.pathByHand;
   return answer;
 }
 

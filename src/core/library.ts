@@ -4,14 +4,16 @@ import { autoLabel, needsName, progress, suggestScreens } from './answers';
 import { planImport, type ImportFile, type ImportRow } from './importPlan';
 import { normaliseAddress, rowProblem } from './importRules';
 import { isWebAddress } from './patterns';
-import type { Store } from './store';
-import type { Granularity, Graph, GraphStatus, Reason, ScreenAnswer, ScreenExists, Site, Step, StepKind, TransitionAnswer, Ync } from './types';
+import type { Store, Unusable } from './store';
+import type { Granularity, Graph, GraphStatus, Reached, Reason, ScreenAnswer, ScreenExists, Site, SiteCopy, Step,
+  StepKind, TransitionAnswer, Ync } from './types';
 
 export const STATUSES: GraphStatus[] = ['todo', 'in_progress', 'done', 'skipped'];
 
 export const EXISTS: ScreenExists[] = ['yes', 'error_page', 'redirect', 'cannot_access'];
 export const GRANULARITY: Granularity[] = ['correct', 'too_broad', 'too_narrow'];
 export const YNC: Ync[] = ['yes', 'no', 'cannot_verify'];
+export const REACHED: Reached[] = ['yes', 'no', 'unsure'];
 export const REASONS: Reason[] = ['wrong_step', 'missing_step', 'unneeded_step', 'bad_label', 'no_path'];
 
 export const STEP_KINDS: StepKind[] = ['click', 'hover', 'fill', 'submit'];
@@ -37,6 +39,18 @@ const isStartState = (v: unknown): boolean =>
 const savedStep = ({ label, kind, role, selector, name, visibleText, url }: Step): Step =>
   ({ label, kind, role, selector, name, visibleText, url });
 
+const copyOf = ({ id, name, baseUrl, former }: Site): SiteCopy => ({ id, name, baseUrl, ...(former && { former }) });
+
+/** The website a graph file remembers; null when what it says cannot be used. */
+function siteIn({ site, siteId }: Graph): Site | null {
+  const copy: unknown = site;
+  if (!isObject(copy) || copy.id !== siteId || !isName(copy.name) || !isText(copy.baseUrl)) return null;
+  const baseUrl = normaliseAddress(copy.baseUrl);
+  if (!baseUrl) return null;
+  const former = Array.isArray(copy.former) ? copy.former.filter(isText) : [];
+  return { id: siteId, name: copy.name, baseUrl, examples: {}, startStates: [], ...(former.length && { former }) };
+}
+
 /**
  * The annotator's graphs and websites, kept in memory and saved on every change. Everything that comes
  * from the window is checked here. Memory changes only after the file is written.
@@ -48,17 +62,42 @@ export class Library {
   private readonly sites: Site[];
   private readonly graphs: Graph[];
   private readonly damaged: string[];
+  private readonly unusable: Unusable[];
   private planned: ImportRow[] = [];
+  /** Called after a website was changed; `moved` when its address is another one. */
+  onSiteChange: (site: Site, moved: boolean) => void = () => {};
 
   constructor(private readonly store: Store) {
-    ({ annotator: this.annotator, installationId: this.installationId, sites: this.sites, graphs: this.graphs, damaged: this.damaged } = store.load());
+    ({ annotator: this.annotator, installationId: this.installationId, sites: this.sites, graphs: this.graphs,
+      damaged: this.damaged, unusable: this.unusable } = store.load());
+    this.restoreSites();
+  }
+
+  /** Makes websites that are missing from the saved data again from what their graphs remember. */
+  private restoreSites(): void {
+    const found = new Map<string, Site>();
+    for (const graph of this.graphs) {
+      if (this.sites.some((s) => s.id === graph.siteId)) continue;
+      const site = siteIn(graph);
+      const other = found.get(graph.siteId);
+      // the copy that has seen the most addresses is the latest
+      if (site && (!other || (site.former?.length ?? 0) >= (other.former?.length ?? 0))) found.set(site.id, site);
+    }
+    for (const site of found.values()) {
+      this.sites.push(site);
+      try {
+        this.store.saveSite(site);
+      } catch {
+        // the file cannot be written now: the next start does this again
+      }
+    }
   }
 
   state(): AppState {
     const graphs = this.graphs.map((g): GraphSummary => ({ fingerprint: g.fingerprint, name: g.name, siteId: g.siteId,
       status: g.status, skipReason: g.skipReason, hidden: g.hidden, ...progress(g),
       started: Object.keys(g.screens).length > 0 || Object.keys(g.answers).length > 0 }));
-    return { annotator: this.annotator, sites: this.sites, graphs, damaged: this.damaged };
+    return { annotator: this.annotator, sites: this.sites, graphs, damaged: this.damaged, unusable: this.unusable };
   }
 
   /** The graphs to export: those named, or all that are neither removed nor skipped. */
@@ -124,13 +163,16 @@ export class Library {
     }
     if (!isObject(answer) || !isOneOf(YNC, answer.actions) || !isText(answer.note)
       || !Array.isArray(answer.reasons) || !answer.reasons.every((r) => REASONS.includes(r))
-      || !Array.isArray(answer.correctedPath) || !answer.correctedPath.every(isStep)) {
+      || !Array.isArray(answer.correctedPath) || !answer.correctedPath.every(isStep)
+      || !isOneOf(REACHED, answer.pathReached) || !['undefined', 'boolean'].includes(typeof answer.pathByHand)) {
       throw new Error('that is not a valid answer');
     }
-    const { actions, reasons, note, correctedPath } = answer as unknown as TransitionAnswer;
+    const { actions, reasons, note, correctedPath, pathReached, pathByHand } = answer as unknown as TransitionAnswer;
     const saved: TransitionAnswer = { reasons: actions === 'no' ? [...new Set(reasons)] : [], note,
       correctedPath: correctedPath.map(savedStep), updatedAt: new Date().toISOString() };
     if (actions) saved.actions = actions;
+    if (saved.correctedPath.length && pathReached) saved.pathReached = pathReached;
+    if (saved.correctedPath.length && pathByHand !== undefined) saved.pathByHand = pathByHand;
     return this.saveAnswer(graph, { answers: { ...graph.answers, [index as number]: saved } });
   }
 
@@ -177,9 +219,9 @@ export class Library {
 
     const problem = rowProblem({ name, siteName, baseUrl }, new Set(this.graphs.map((g) => g.name)));
     if (problem) throw new Error(problem);
-    const graph: Graph = { fingerprint, name: name.trim(), siteId: this.siteAt(siteName.trim(), baseUrl).id,
-      importedAt: new Date().toISOString(), transitions: row.transitions, status: 'todo', skipReason: '',
-      hidden: false, screens: {}, answers: {} };
+    const site = this.siteAt(siteName.trim(), baseUrl);
+    const graph: Graph = { fingerprint, name: name.trim(), siteId: site.id, site: copyOf(site), importedAt: new Date().toISOString(),
+      transitions: row.transitions, status: 'todo', skipReason: '', hidden: false, screens: {}, answers: {} };
     this.store.saveGraph(graph);
     this.graphs.push(graph);
     return 'imported';
@@ -212,8 +254,10 @@ export class Library {
   }
 
   private save(graph: Graph, change: Partial<Graph>): void {
-    this.store.saveGraph({ ...graph, ...change });
-    Object.assign(graph, change);
+    const site = this.sites.find((s) => s.id === graph.siteId);
+    const all: Partial<Graph> = { ...change, ...(site && { site: copyOf(site) }) };
+    this.store.saveGraph({ ...graph, ...all });
+    Object.assign(graph, all);
   }
 
   /** Its steps only prepare the website, so they are named by the app. */
@@ -247,9 +291,25 @@ export class Library {
     if (other) throw refuse(`this address belongs to "${other.name}"`);
     if (!isObject(examples) || !Object.values(examples).every(isText)) throw refuse('bad example pages');
     if (!Array.isArray(startStates) || !startStates.every(isStartState)) throw refuse('bad starting states');
-    const saved: Site = { id: this.sites[at].id, name: name.trim(), baseUrl: address,
-      examples: examples as Site['examples'], startStates: startStates as Site['startStates'] };
+    const before = this.sites[at];
+    const moved = before.baseUrl !== address;
+    const former = [...new Set([...before.former ?? [], before.baseUrl])].filter((a) => a !== address);
+    const saved: Site = { id: before.id, name: name.trim(), baseUrl: address,
+      examples: examples as Site['examples'], startStates: startStates as Site['startStates'], ...(former.length && { former }) };
     this.store.saveSite(saved);
     this.sites[at] = saved;
+    if (moved || saved.name !== before.name) this.refreshCopies(saved.id);
+    this.onSiteChange(saved, moved);
+  }
+
+  /** Writes a changed name or address into the graphs of the website too. */
+  private refreshCopies(siteId: string): void {
+    for (const graph of this.graphs.filter((g) => g.siteId === siteId)) {
+      try {
+        this.save(graph, {});
+      } catch {
+        // the website itself is saved; the graph gets it on its next save
+      }
+    }
   }
 }

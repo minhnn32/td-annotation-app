@@ -1,5 +1,6 @@
-import type { Preview } from '../shared/api';
-import { attempt, h } from './dom';
+import type { AppState, Preview } from '../shared/api';
+import { attempt, button, h } from './dom';
+import { fileProblems } from './fileProblems';
 import { nextGraph } from './graphOrder';
 import { annotatePage } from './pages/annotate';
 import { combinePage } from './pages/combine';
@@ -7,11 +8,15 @@ import { graphsPage } from './pages/graphs';
 import { importPreviewPage } from './pages/importPreview';
 import { welcomePage } from './pages/welcome';
 
-function damagedBanner(damaged: string[]): void {
-  if (!damaged.length || document.getElementById('damaged')) return;
-  document.getElementById('banner')!.append(h('p', { id: 'damaged', role: 'alert' },
-    `Some saved files are damaged: ${damaged.join(', ')}. Where there was a backup copy it is used, so check your `
-    + 'latest answers. Otherwise import the diagram again. The damaged files are not deleted.'));
+let filesBannerClosed = false;
+/** Says which saved files could not be used, until it is closed. */
+function filesBanner({ damaged, unusable }: AppState): void {
+  if (filesBannerClosed || document.getElementById('files')) return;
+  const texts = fileProblems(damaged, unusable);
+  if (!texts.length) return;
+  const banner = h('div', { id: 'files', role: 'alert' }, h('div', {}, ...texts.map((text) => h('p', {}, text))),
+    button('✕', () => { filesBannerClosed = true; banner.remove(); }, { 'aria-label': 'Close message', title: 'Close' }));
+  document.getElementById('banner')!.append(banner);
 }
 
 /** Ends the annotation page, when it is the one shown. */
@@ -23,7 +28,7 @@ async function home(): Promise<void> {
   leave = () => {};
   // the website must not go on running, or playing sound, behind the list
   await window.api.browser.useSite(null);
-  damagedBanner(state.damaged);
+  filesBanner(state);
   if (!state.annotator) return welcomePage(home);
   graphsPage(state, {
     importFolder: () => void importFrom(() => window.api.chooseFolder()),

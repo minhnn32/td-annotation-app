@@ -49,6 +49,9 @@ test('a path through the menu: reached, saved, still there after a restart, the 
   // one step too many, and a better name
   await page.getByRole('button', { name: 'Delete step 2' }).click();
   await expect(steps(page)).toHaveCount(2);
+  await expect(bar(page)).not.toContainText('Destination reached');
+  await expect(bar(page).getByRole('status')).toHaveText('Not sure whether the steps that are left lead to the destination.');
+  await expect(bar(page).getByRole('alert')).toContainText('You deleted a step. Save the path, then replay it');
   await nameOf(page, 2).fill('The red lamp');
   await inBar(page, 'Save path').click();
   await expect(yourPath(page)).toContainText('Open Menu › The red lamp');
@@ -61,6 +64,7 @@ test('a path through the menu: reached, saved, still there after a restart, the 
   await quit(app);
 
   const saved = storedGraph(dataDir);
+  expect(saved.answers[0]).toMatchObject({ pathReached: 'unsure', pathByHand: false });
   expect(saved.answers[0].actions).toBeUndefined();
   expect(saved.screens).toEqual({});
   expect(saved.transitions[0].paths).toEqual([['Wrong']]);
@@ -75,6 +79,7 @@ test('a path through the menu: reached, saved, still there after a restart, the 
   await nameOf(again.page, 2).fill('Red lamp');
   await inBar(again.page, 'Save path').click();
   await expect(yourPath(again.page)).toContainText('Open Menu › Red lamp');
+  await expect.poll(() => storedGraph(dataDir).answers[0]).toMatchObject({ correctedPath: [{}, { label: 'Red lamp' }], pathReached: 'unsure' });
 
   await again.page.getByRole('button', { name: 'Delete your path' }).click();
   await again.page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
@@ -83,6 +88,7 @@ test('a path through the menu: reached, saved, still there after a restart, the 
   await again.page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(yourPath(again.page)).toHaveCount(0);
   await expect.poll(() => stored(dataDir)).toEqual([]);
+  expect(storedGraph(dataDir).answers[0]).not.toHaveProperty('pathReached');
   await quit(again.app);
 });
 
@@ -152,7 +158,7 @@ test('names: hidden ones are only suggested, and a number needs a name', async (
 });
 
 test('a menu that opens on pressing, hidden text, and Back, Reload and the address bar', async ({ site }) => {
-  const { app, page, web } = await openAndRecord(site, '/app.html', '/app/orders');
+  const { app, page, web, dataDir } = await openAndRecord(site, '/app.html', '/app/orders');
   // Playwright's own click would wait for the element that is replaced
   const menu = (await web.getByRole('button', { name: 'More' }).boundingBox())!;
   await web.mouse.click(menu.x + 5, menu.y + 5);
@@ -171,6 +177,15 @@ test('a menu that opens on pressing, hidden text, and Back, Reload and the addre
   await expect(bar(page)).not.toContainText('Destination reached');
   await page.getByRole('button', { name: 'Reload' }).click();
   await expect(bar(page).getByRole('alert')).toContainText('Reload');
+  await inBar(page, 'Save path').click();
+  await expect.poll(() => storedGraph(dataDir).answers[0]).toMatchObject({ pathReached: 'no', pathByHand: true });
+  // recorded anew, nothing of the one before is left
+  await page.getByRole('button', { name: 'Record again' }).click();
+  await expect(bar(page)).toContainText('Go to /app/orders');
+  await web.getByRole('button', { name: 'Cart, empty' }).click();
+  await nameOf(page, 1).fill('Cart');
+  await inBar(page, 'Save path').click();
+  await expect.poll(() => storedGraph(dataDir).answers[0]).toMatchObject({ pathReached: 'no', pathByHand: false });
   await quit(app);
 });
 

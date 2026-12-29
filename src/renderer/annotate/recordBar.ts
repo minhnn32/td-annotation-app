@@ -5,7 +5,7 @@ import type { ByHand, RecordedStep, RecordingState, RecordingWarning } from '../
 import { attempt, button, h, plural } from '../dom';
 import { confirmDialog, unsavedPathDialog } from './confirm';
 import type { Session } from './session';
-import { BY_HAND, KIND, NOT_RECORDED } from './words';
+import { BY_HAND, KIND, NOT_RECORDED, UNSURE } from './words';
 
 /** The path being made: recorded just now, or a saved one whose names are edited. */
 interface Draft {
@@ -16,7 +16,8 @@ interface Draft {
   /** The names typed here, by step id. */
   names: Map<number, string>;
   warnings: RecordingState['warnings'];
-  reached: boolean;
+  reached: RecordingState['reached'];
+  unsure: RecordingState['unsure'];
 }
 
 function warningText(all: RecordingState['warnings'], forState: boolean): string {
@@ -25,6 +26,8 @@ function warningText(all: RecordingState['warnings'], forState: boolean): string
     ways.length > 0 && `You used ${ways.join(', ')}. ${forState ? 'That is not repeated: check that the steps alone are enough.'
       : 'A path must consist of actions on the page: check that the steps alone lead to the destination.'}`,
     ...Object.entries(NOT_RECORDED).filter(([w]) => all.includes(w as RecordingWarning)).map(([, text]) => text),
+    all.includes('deleted') && (forState ? 'You deleted a step, but what it did on the website stays. Save the starting state, press Reset '
+      + 'and run it to check it.' : 'You deleted a step. Save the path, then replay it to check that the steps that are left lead to the destination.'),
   ].filter(Boolean).join(' ');
 }
 
@@ -88,8 +91,10 @@ export function recordBar(session: Session, cover: () => () => void,
       const { id: _id, ...rest } = step;
       return { ...rest, label: nameOf(step) };
     });
+    // other names do not change what is known about the path
+    const known = draft!.mode === 'names' ? {} : { pathReached: draft!.reached, pathByHand: draft!.warnings.some((w) => w in BY_HAND) };
     end();
-    return session.setTransition(selected, { correctedPath });
+    return session.setTransition(selected, { correctedPath, ...known });
   };
   const discard = async (): Promise<void> => {
     if (unsaved()) {
@@ -114,7 +119,7 @@ export function recordBar(session: Session, cover: () => () => void,
     if (!await leave()) return;
     on.starting();
     stateName.value = '';
-    const mine: Draft = { mode: 'opening', forState, steps: [], names: new Map(), warnings: [], reached: false };
+    const mine: Draft = { mode: 'opening', forState, steps: [], names: new Map(), warnings: [], reached: 'no', unsure: undefined };
     draft = mine;
     render();
     await attempt(async () => {
@@ -220,10 +225,11 @@ export function recordBar(session: Session, cover: () => () => void,
       return !t ? '' : noSource ? 'To record, first set an example page for the source.'
         : 'Optional: if the path shown is wrong, record the correct one.';
     }
-    const { mode, forState, reached, steps } = draft;
+    const { mode, forState, reached, unsure, steps } = draft;
     if (mode === 'names' || mode === 'opening') return '';
     if (forState) return steps.length ? '' : 'Prepare the website, for example put two items in the cart.';
-    return reached ? '✓ Destination reached' : mode === 'stopped' ? 'Destination not reached'
+    if (unsure) return UNSURE[unsure];
+    return reached === 'yes' ? '✓ Destination reached' : mode === 'stopped' ? 'Destination not reached'
       : `Go to ${t?.destination}. Ctrl+H adds a hover.`;
   };
 
@@ -235,7 +241,8 @@ export function recordBar(session: Session, cover: () => () => void,
     title.textContent = !draft ? '' : draft.forState ? STATE_TITLES[draft.mode] : TITLES[draft.mode];
     saveButton.textContent = draft?.forState ? 'Save' : 'Save path';
     title.hidden = !draft;
-    status.classList.toggle('reached', draft?.reached ?? false);
+    status.classList.toggle('reached', draft?.reached === 'yes');
+    status.classList.toggle('unsure', draft?.unsure !== undefined);
     status.textContent = statusText(t, noSource === true);
     stateName.hidden = !draft?.forState || mode === 'opening';
     recordButton.disabled = !t || noSource === true;
@@ -258,7 +265,7 @@ export function recordBar(session: Session, cover: () => () => void,
     // a report about a recording that was saved or discarded meanwhile
     if (!draft || draft.mode === 'names') return;
     if (state.active && draft.mode === 'opening') draft.mode = 'recording';
-    Object.assign(draft, { steps: state.steps, warnings: state.warnings, reached: state.reached });
+    Object.assign(draft, { steps: state.steps, warnings: state.warnings, reached: state.reached, unsure: state.unsure });
     render();
   });
 
@@ -275,7 +282,7 @@ export function recordBar(session: Session, cover: () => () => void,
     recordState: () => void record(true),
     async editNames(): Promise<void> {
       if (!await leave()) return;
-      draft = { mode: 'names', forState: false, names: new Map(), warnings: [], reached: false,
+      draft = { mode: 'names', forState: false, names: new Map(), warnings: [], reached: 'no', unsure: undefined,
         steps: session.transition(selected).correctedPath.map((step, i) => ({ ...step, id: i })) };
       render();
       list.querySelector('input')?.focus();

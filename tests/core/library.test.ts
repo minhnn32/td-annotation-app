@@ -196,6 +196,22 @@ describe('answers', () => {
     expect(saved.transitions).toEqual(before);
   });
 
+  it('keeps what is known about how a path was recorded, as long as there is a path', () => {
+    const { lib, fp } = withShop();
+    const known = { pathReached: 'unsure', pathByHand: true };
+    lib.answerTransition(fp, 0, { ...answer, correctedPath: [step], ...known });
+    expect(new Store(dir).load().graphs[0].answers[0]).toMatchObject(known);
+    lib.answerTransition(fp, 0, { ...answer, correctedPath: [step], pathReached: undefined, pathByHand: false });
+    expect(lib.graph(fp).answers[0]).not.toHaveProperty('pathReached');
+    expect(lib.graph(fp).answers[0].pathByHand).toBe(false);
+    lib.answerTransition(fp, 0, { ...answer, ...known });
+    expect(lib.graph(fp).answers[0]).not.toHaveProperty('pathReached');
+    expect(lib.graph(fp).answers[0]).not.toHaveProperty('pathByHand');
+    for (const bad of [{ pathReached: 'maybe' }, { pathReached: true }, { pathByHand: 'yes' }]) {
+      expect(() => lib.answerTransition(fp, 0, { ...answer, correctedPath: [step], ...bad })).toThrow('not a valid answer');
+    }
+  });
+
   it.each([{ label: '2' }, { label: '' }, { kind: 'eval' }, { url: 'file:///x' }, { selector: '' }, { name: undefined }])('refuses a step with %j', (over) => {
     const { lib, fp } = withShop();
     expect(() => lib.answerTransition(fp, 0, { ...answer, correctedPath: [{ ...step, ...over }] })).toThrow();
@@ -279,7 +295,7 @@ describe('installation id', () => {
     const { installationId } = stored();
     expect(installationId).toMatch(/^[0-9a-f-]{36}$/);
     open().setAnnotator('Sato');
-    expect(stored()).toEqual({ annotator: 'Sato', installationId });
+    expect(stored()).toEqual({ version: 1, annotator: 'Sato', installationId });
   });
 
   it('is made at the first export for a name saved before there was one', () => {
@@ -288,7 +304,82 @@ describe('installation id', () => {
     lib.importRows(lib.plan([file('a.json')]).map((row) => ask(row)));
     const { installation } = lib.toExport(null);
     expect(installation).toMatch(/^[0-9a-f-]{36}$/);
-    expect(stored()).toEqual({ annotator: 'Aki', installationId: installation });
+    expect(stored()).toEqual({ version: 1, annotator: 'Aki', installationId: installation });
     expect(open().toExport(null).installation).toBe(installation);
+  });
+});
+
+describe('a website that is missing from the saved data', () => {
+  const withoutSites = (text: string | null = null) => {
+    for (const name of ['sites.json', 'sites.json.bak']) rmSync(join(dir, name), { force: true });
+    if (text !== null) writeFileSync(join(dir, 'sites.json'), text);
+  };
+
+  it('is made again at the start from what its graphs keep', () => {
+    const { lib, fp } = withShop();
+    const [{ id }] = lib.state().sites;
+    withoutSites('broken');
+    const again = open();
+    expect(again.state()).toMatchObject({ damaged: ['sites.json'],
+      sites: [{ id, name: 'shop', baseUrl: 'http://shop.test', examples: {}, startStates: [] }] });
+    expect(again.view(fp).site.id).toBe(id);
+    expect(again.toExport(null).graphs).toHaveLength(1);
+    // and is saved, with the damaged file set aside
+    expect(new Store(dir).load()).toMatchObject({ sites: [{ id }], damaged: [] });
+  });
+
+  it('has the address and name of its last change, in every graph', () => {
+    const lib = open();
+    lib.importRows(lib.plan([file('one.json', '/1'), file('two.json', '/2')]).map((row) => ask(row)));
+    lib.updateSite({ ...lib.state().sites[0], name: 'store', baseUrl: 'http://www.shop.test' });
+    withoutSites();
+    for (const g of new Store(dir).load().graphs) expect(g.site).toMatchObject({ name: 'store', baseUrl: 'http://www.shop.test' });
+    // a graph that was not reached by the change does not win
+    const [first] = new Store(dir).load().graphs;
+    for (const [i, g] of new Store(dir).load().graphs.entries()) {
+      if (i === 1) new Store(dir).saveGraph({ ...g, site: { id: g.siteId, name: 'shop', baseUrl: 'http://shop.test' } });
+    }
+    expect(open().site(first.siteId)).toMatchObject({ baseUrl: 'http://www.shop.test', former: ['http://shop.test'] });
+  });
+
+  it('is kept in graphs from before that on their next save', () => {
+    const { lib, fp } = withShop();
+    const { site: _, ...old } = lib.graph(fp);
+    new Store(dir).saveGraph(old);
+    open().answerScreen(fp, '/a', { exists: 'yes', note: '' });
+    withoutSites();
+    expect(open().view(fp).site.baseUrl).toBe('http://shop.test');
+  });
+
+  it('is not made from nonsense, which does not stop the app either', () => {
+    const { lib, fp } = withShop();
+    withoutSites();
+    for (const site of [5, { id: 'other', name: 'x', baseUrl: 'http://x.test' }, { id: lib.graph(fp).siteId, name: 'x', baseUrl: 'file:///x' }]) {
+      new Store(dir).saveGraph({ ...lib.graph(fp), site: site as never });
+      expect(open().state()).toMatchObject({ sites: [], graphs: [{ name: 'shop' }] });
+    }
+  });
+});
+
+describe('a changed address', () => {
+  it('is remembered, so that older paths still belong to the website', () => {
+    const { lib } = withShop();
+    const change = (baseUrl: string) => { lib.updateSite({ ...lib.state().sites[0], former: ['http://forged.test'], baseUrl }); };
+    change('http://shop.test');
+    expect(lib.state().sites[0].former).toBeUndefined();
+    change('https://www.shop.test');
+    change('https://www.shop.test');
+    expect(new Store(dir).load().sites[0].former).toEqual(['http://shop.test']);
+    change('http://shop.test');
+    expect(new Store(dir).load().sites[0]).toMatchObject({ baseUrl: 'http://shop.test', former: ['https://www.shop.test'] });
+  });
+
+  it('is told to whoever shows the website', () => {
+    const { lib } = withShop();
+    const told: string[] = [];
+    lib.onSiteChange = (site, moved) => { told.push(`${site.baseUrl} ${moved}`); };
+    lib.updateSite({ ...lib.state().sites[0], name: 'store' });
+    lib.updateSite({ ...lib.state().sites[0], baseUrl: 'http://other.test' });
+    expect(told).toEqual(['http://shop.test false', 'http://other.test true']);
   });
 });

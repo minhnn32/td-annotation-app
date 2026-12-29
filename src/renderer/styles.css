@@ -27,6 +27,11 @@ input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
 
 #banner p { margin: 0; padding: 8px 24px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line);
   overflow-wrap: anywhere; }
+#files { display: flex; align-items: flex-start; max-height: 35vh; overflow: auto; gap: 8px; padding: 0 24px 0 0; background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-line); }
+#files > div { flex: 1; min-width: 0; padding: 4px 0; }
+#files p { border: 0; padding: 4px 24px; }
+#files button { flex: none; margin-top: 6px; }
 
 header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; }
 .toolbar, .buttons, .selection-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -172,6 +177,9 @@ main:has(.annotate) { padding: 0; }
 .browser-bar form input { width: 100%; }
 .loading { position: absolute; right: 8px; top: 3px; padding-left: 8px; background: var(--panel); color: var(--accent); }
 .login-banner { margin: 0; padding: 6px 12px; background: var(--warn-bg); border-top: 1px solid var(--warn-line); }
+.login-banner.moved { display: flex; align-items: center; gap: 12px; }
+.moved span { flex: 1; overflow-wrap: anywhere; }
+.moved button { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
 .site-area { flex: 1; min-height: 0; background: var(--panel); border-top: 1px solid var(--line); overflow: auto; }
 .site-message:not(:empty) { max-width: 460px; margin: 60px auto; padding: 0 20px; }
 .site-message p { margin: 0 0 10px; overflow-wrap: anywhere; }
@@ -247,6 +255,7 @@ button.record { color: var(--bad); }
 /* ---- export and combine ---- */
 .saved { margin: 0; color: var(--good); overflow-wrap: anywhere; }
 .saved:empty { display: none; }
+.saved span { display: block; }
 .combine { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .combine > * { flex: none; }
 .combine h2 { margin: 0; overflow-wrap: anywhere; }

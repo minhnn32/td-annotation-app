@@ -208,6 +208,56 @@ describe('Replay', () => {
     expect(await run(path(['Go']), away(new FakePage({})))).toMatchObject({ outcome: 'done', message: 'Step 1 led to another website (x.com)' });
   });
 
+  describe('a website that answers at another address', () => {
+    const WWW = 'https://www.shop.test';
+    /** Everything opened or clicked on ends up there. */
+    const movedPage = (links: Record<string, string>): FakePage => {
+      const page = new FakePage(links);
+      const { click } = page;
+      const go = (): void => { page.shown.url = page.shown.url.replace('http://shop.test', WWW); };
+      page.open = async (url) => { page.shown.url = url; go(); };
+      page.click = () => { click(); go(); };
+      return page;
+    };
+    const job = (labels: string[]) => pathJob(site(), transition('/a', '/b', { paths: [labels] }), 0, () => WWW);
+    const why = 'This website answers at https://www.shop.test, but its address here is http://shop.test. '
+      + 'Press "Use https://www.shop.test" above the website, then replay again.';
+
+    it('is unsure at the right path, never reached or failed', async () => {
+      expect(await run(job(['Menu', 'Go']), movedPage({ Go: '/b' }))).toMatchObject({ outcome: 'done', reached: false, unsure: true,
+        message: `The page is /b, but at another address. ${why}`, notes: [] });
+      const broken = movedPage({ Go: '/b' });
+      Object.assign(broken.shown, { status: '404 Not found', loaded: `${WWW}/b` });
+      expect(await run(job(['Go']), broken)).toMatchObject({ reached: false, unsure: true, notes: ['The website answered 404 Not found.'] });
+    });
+
+    it('still says when the path is another one, or was reached before the last step', async () => {
+      expect(await run(job(['Go']), movedPage({ Go: '/x' }))).toMatchObject({ reached: false, unsure: false,
+        message: `All steps were done, but the page is ${WWW}/x, not /b` });
+      expect(await run(job(['Go', 'Menu']), movedPage({ Go: '/b' }))).toMatchObject({ unsure: true,
+        notes: ['The destination was already reached at step 1.'] });
+    });
+
+    it('goes on when a step leads from one address to the other, also in a starting state', async () => {
+      const page = new FakePage({ Go: '/b' });
+      const { click } = page;
+      page.click = () => { click(); page.shown.url = page.shown.url.replace('http://shop.test', WWW); };
+      expect(await run(job(['Menu', 'Go']), page)).toMatchObject({ unsure: true, step: 2 });
+      const states = site({ startStates: [{ name: 'Cart', startUrl: '/', steps: [step('Add'), step('More')] }] });
+      const other = new FakePage({});
+      other.click = () => { other.shown.url = `${WWW}/in`; };
+      expect(await run(startStateJob(states, 'Cart', () => WWW), other)).toMatchObject({ reached: true, message: '"Cart" is ready' });
+    });
+
+    it('is reached once the address is changed, also by a path recorded at the old one', async () => {
+      const moved = site({ baseUrl: WWW, former: ['http://shop.test'] });
+      const steps = [step('Menu', { url: 'http://shop.test/a' }), step('Go', { url: 'http://shop.test/a' })];
+      const page = new FakePage({});
+      page.click = () => { page.shown.url = `${WWW}/b`; };
+      expect(await run(correctedJob(moved, transition(), [steps[1]]), page)).toMatchObject({ reached: true });
+    });
+  });
+
   it('goes through another website when a script sends the visitor back', async () => {
     const page = new FakePage({ Go: '/b' });
     const click = page.click;

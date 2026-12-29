@@ -1,8 +1,8 @@
 // What every e2e test runs in: a display of its own for each worker, and a log of what happened when a test fails.
 import { test as base, type ElectronApplication } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setEnv } from '../env';
 
@@ -36,6 +36,15 @@ async function ownDisplay(): Promise<() => Promise<void>> {
   };
 }
 
+/** The folders the test that runs now has made. */
+const folders: string[] = [];
+
+export function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'tda-e2e-'));
+  folders.push(dir);
+  return dir;
+}
+
 const running = new Set<ElectronApplication>();
 
 /** Called for every app a test starts. */
@@ -62,8 +71,14 @@ export const test = base.extend<{ log: void }, { display: void }>({
       const path = info.outputPath(`trace-${++n}.zip`);
       if (info.status !== info.expectedStatus) await atMost(5000, app.context().tracing.stop({ path }));
       // a question about unsaved work would stop a normal end
+      const ended = new Promise<void>((done) => { app.process().once('exit', () => done()); });
       app.process().kill('SIGKILL');
+      await atMost(5000, ended);
     }
     running.clear();
+    // a failed test keeps its data, to look at; the browser's own processes can still write for a moment
+    for (const dir of folders.splice(0)) {
+      if (info.status === info.expectedStatus) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
   }, { auto: true }],
 });

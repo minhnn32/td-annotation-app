@@ -153,7 +153,7 @@ class Run {
       this.notes.push(`The source ${from.screen} led to ${to!.shown(url)} instead.${loginRedirect ? ' You may have to log in first.' : ''}`);
     }
     this.before = url;
-    if (this.seenAt === null && to?.reaches(url)) [this.seenAt, this.seen] = [this.step - 1, to.shown(url)];
+    if (this.seenAt === null && to && to.reaches(url) !== 'no') [this.seenAt, this.seen] = [this.step - 1, to.shown(url)];
     return stayed;
   }
 
@@ -162,7 +162,7 @@ class Run {
     const { url } = this.page.state();
     if (!URL.canParse(url) || !URL.canParse(this.before)) return null;
     const { origin, host } = new URL(url);
-    return origin === this.job.origin || origin === new URL(this.before).origin ? null : `Step ${step} led to another website (${host})`;
+    return this.job.isSite(origin) || origin === new URL(this.before).origin ? null : `Step ${step} led to another website (${host})`;
   }
 
   /** Another website is fine when the next step was recorded there, or when it sends the visitor back by itself: then false. */
@@ -258,7 +258,7 @@ class Run {
     const until = this.now() + PATIENCE;
     do {
       await this.arrival();
-      if (to.reaches(this.page.state().url) && await this.hasSettled()) return this.arrived(to);
+      if (to.reaches(this.page.state().url) !== 'no' && await this.hasSettled()) return this.arrived(to);
       await this.pause(50);
     } while (this.now() < until);
     const { url } = this.page.state();
@@ -268,7 +268,7 @@ class Run {
   /** Whether the destination is still shown when it has settled. */
   private async hasSettled(): Promise<boolean> {
     await this.settled();
-    return this.job.to!.reaches(this.page.state().url);
+    return this.job.to!.reaches(this.page.state().url) !== 'no';
   }
 
   /** Waits until the page has loaded and nothing changes any more. */
@@ -282,8 +282,14 @@ class Run {
 
   private arrived(to: NonNullable<ReplayJob['to']>): void {
     const { url, status, loaded } = this.page.state();
+    if (to.reaches(url) === 'unsure') {
+      if (status) this.notes.push(`The website answered ${status}.`);
+      if (this.seenAt === 0) this.notes.push('The page was already there before step 1: check yourself what the steps did.');
+      else if (this.seenAt) this.notes.push(`The destination was already reached at step ${this.seenAt}.`);
+      return this.finish('done', `The page is ${to.shown(url)}, but at another address. ${to.why()}`, 'unsure');
+    }
     // an app in a single page can be served with an error, which says nothing about the screens it shows later
-    const isLoaded = to.reaches(loaded) && loaded !== this.firstLoaded;
+    const isLoaded = to.reaches(loaded) !== 'no' && loaded !== this.firstLoaded;
     if (status && isLoaded) return this.finish('done', `The page is ${to.shown(url)}, but the website answered ${status}`);
     if (this.seenAt === 0) {
       return this.finish('done', `The page was already on ${this.seen} before step 1: check yourself what the steps did`, 'unsure');

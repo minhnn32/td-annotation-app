@@ -1,7 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 import { join } from 'node:path';
 import { session, WebContentsView, type DownloadItem, type Event, type Input, type LoadURLOptions, type Session, type WebContents } from 'electron';
-import { isWebAddress } from '../core/patterns';
+import { isWebAddress, movedAddress } from '../core/patterns';
 import { SITE_GUARD, SITE_HOVER, SITE_LINK, SITE_PROBLEM, SITE_STEP, type BrowserState } from '../shared/api';
 import { shortcutOf, type ShortcutId } from '../shared/shortcuts';
 
@@ -62,6 +62,8 @@ function pageOf(url: string): string {
 type Login = 'expected' | 'sent' | null;
 
 export interface SiteViewEvents {
+  /** The address the website has in the app now. */
+  address(): string;
   state(state: BrowserState): void;
   shortcut(id: ShortcutId): void;
   /** What the website's preload says was done on the page: not checked yet. */
@@ -97,6 +99,10 @@ export class SiteView {
   private refused: string | undefined;
   /** The page the annotator chose to go to: opened by the app or typed, or the address of a clicked link. */
   private aim = '';
+  /** The page the app opened last, until the website or the annotator goes on to another one. */
+  private asked = '';
+  /** Another address at which the website was found to answer. */
+  private moved: string | null = null;
   /** Whether the page shown was chosen, and what is known about a login form in it and in the page before it. */
   private chosen = false;
   private login: Login = null;
@@ -113,7 +119,9 @@ export class SiteView {
     this.ses = siteSession(siteId);
     this.view = new WebContentsView({ webPreferences: { session: this.ses, contextIsolation: true,
       preload: join(__dirname, '../site/preload.js'), sandbox: true, nodeIntegration: false, spellcheck: false,
-      focusOnNavigation: false } });
+      focusOnNavigation: false,
+      // after a few messages in a row the page can be kept from showing more
+      safeDialogs: true } });
     // the view forgets it when the page closes itself
     this.webContents = this.view.webContents;
     this.view.setBackgroundColor('#ffffff');
@@ -129,6 +137,7 @@ export class SiteView {
     this.leaving = false;
     this.webContents.stop();
     this.aimAt(url);
+    this.asked = url;
     this.started(url);
     // a failure is reported through did-fail-load
     await this.webContents.loadURL(url, options).catch(() => {});
@@ -137,6 +146,7 @@ export class SiteView {
   /** Loads the page shown anew, as if it was opened. */
   restart(url: string): void {
     this.aimAt(url);
+    this.asked = url;
     this.started(url);
     this.webContents.reload();
   }
@@ -144,6 +154,17 @@ export class SiteView {
   /** The address of the page shown, also while another one is on its way. */
   get shownUrl(): string {
     return this.shown;
+  }
+
+  /** The other address at which the website answers, if it was found to have one. */
+  get movedTo(): string | null {
+    return this.moved;
+  }
+
+  /** The website has another address in the app now. */
+  addressChanged(): void {
+    this.moved = null;
+    this.report();
   }
 
   back(): void {
@@ -293,6 +314,7 @@ export class SiteView {
 
   private aimAt(url: string): void {
     this.aim = pageOf(url);
+    this.asked = '';
     this.login = null;
   }
 
@@ -307,8 +329,12 @@ export class SiteView {
 
   private arrived(url: string, inPage: boolean): void {
     this.check++;
+    const moved = inPage || !this.asked ? null : movedAddress({ baseUrl: this.on.address() }, this.asked, url);
+    if (moved) this.moved = moved;
+    // a page can also send the visitor on by a script
+    else if (pageOf(url) !== pageOf(this.asked)) this.asked = '';
     // away from the page chosen: coming back there later is no longer the annotator's choice
-    this.chosen = pageOf(url) === this.aim;
+    this.chosen = moved !== null || pageOf(url) === this.aim;
     if (!this.chosen) this.aim = '';
     this.loginBefore = this.login;
     this.login = null;
@@ -344,13 +370,15 @@ export class SiteView {
     if (this.closed) return;
     const wc = this.webContents;
     const history = wc.navigationHistory;
+    const isMoved = this.moved !== null && URL.canParse(this.shown) && new URL(this.shown).origin === new URL(this.moved).origin;
     this.state = { url: this.error?.url ?? this.opening ?? this.shown, title: wc.getTitle(),
       loading: this.opening !== null || wc.isLoadingMainFrame(), waiting: this.opening !== null,
       ...(this.status && !this.error && this.opening === null && { status: this.status }), loaded: this.loaded,
       ...(this.error && { error: this.error.text }), pageBefore: this.error?.pageBefore ?? false,
       unchecked: this.unchecked,
       loginRedirect: this.login === 'sent' && this.opening === null && !this.error,
-      canGoBack: history.canGoBack(), canGoForward: history.canGoForward() };
+      canGoBack: history.canGoBack(), canGoForward: history.canGoForward(),
+      ...(isMoved && !this.error && { movedTo: this.moved! }) };
     this.on.state(this.state);
   }
 }

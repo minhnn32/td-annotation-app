@@ -1,7 +1,7 @@
 // The steps of a path while it is recorded. No Electron here: siteIpc.ts connects it to the website and the window.
 import { STEP_KINDS } from '../core/library';
 import { isWebAddress } from '../core/patterns';
-import type { Step, StepKind } from '../core/types';
+import type { Reached, Step, StepKind } from '../core/types';
 import type { ByHand, RecordedStep, RecordingState, RecordingWarning, SiteStep } from '../shared/api';
 
 const MAX_STEPS = 200;
@@ -29,10 +29,12 @@ export class Recording {
   private active = false;
   private steps: RecordedStep[] = [];
   private warnings: RecordingWarning[] = [];
-  private reached = false;
+  private reached: Reached = 'no';
+  /** A step was deleted, and none was done since: what the page shows is no proof that the steps left lead to it. */
+  private deleted = false;
   /** Waiting for the source page. */
   waiting = false;
-  private reaches: (url: string) => boolean = () => false;
+  private reaches: (url: string) => Reached = () => 'no';
   private page = '';
   /** The next page comes from the app's own bar, not from an action on the page. */
   private byHand = false;
@@ -45,8 +47,9 @@ export class Recording {
   constructor(private readonly changed: (state: RecordingState) => void) {}
 
   /** Forgets the recording before; the new one starts when the next page arrives. */
-  prepare(reaches: (url: string) => boolean): void {
-    Object.assign(this, { active: false, steps: [], warnings: [], reached: false, byHand: false, waiting: true, harmless: null });
+  prepare(reaches: (url: string) => Reached): void {
+    Object.assign(this, { active: false, steps: [], warnings: [], reached: 'no', deleted: false, byHand: false,
+      waiting: true, harmless: null });
     this.filled.clear();
     this.reaches = reaches;
     this.report();
@@ -72,7 +75,7 @@ export class Recording {
     }
     if (!this.active) return;
     if (!same) this.filled.clear();
-    this.reached = this.reaches(url) && this.steps.length > 0 && (this.reached || !this.byHand);
+    if (!this.deleted) this.reached = !this.steps.length || (this.byHand && this.reached === 'no') ? 'no' : this.reaches(url);
     this.byHand = false;
     this.report();
   }
@@ -95,15 +98,31 @@ export class Recording {
       if (step.kind === 'fill') this.filled.set(step.selector, id);
       this.steps.push({ ...rest, url: this.clean(step.url), id, label: step.visibleText });
     }
+    // done on the destination itself, it does not show how to get there
+    if (this.deleted && this.reaches(step.url) === 'no') {
+      this.deleted = false;
+      this.reached = 'no';
+    }
     // the news of the page can come before the step that led to it
-    if (!this.byHand && this.page !== step.url && this.reaches(this.page)) this.reached = true;
+    if (!this.deleted && !this.byHand && this.page !== step.url && this.reached === 'no') this.reached = this.reaches(this.page);
     this.byHand = false;
     this.report();
   }
 
   removeStep(id: unknown): void {
-    this.steps = this.steps.filter((step) => step.id !== id);
-    if (!this.steps.length) this.reached = false;
+    const left = this.steps.filter((step) => step.id !== id);
+    if (left.length === this.steps.length) return;
+    this.steps = left;
+    this.deleted = true;
+    this.reached = left.length ? 'unsure' : 'no';
+    if (!this.warnings.includes('deleted')) this.warnings.push('deleted');
+    this.report();
+  }
+
+  /** The website has another address now, which can be the one the page is at. */
+  siteChanged(): void {
+    if (this.reached !== 'unsure' || this.deleted) return;
+    this.reached = this.reaches(this.page);
     this.report();
   }
 
@@ -133,6 +152,7 @@ export class Recording {
   }
 
   private report(): void {
-    this.changed({ active: this.active, steps: [...this.steps], warnings: [...this.warnings], reached: this.reached });
+    this.changed({ active: this.active, steps: [...this.steps], warnings: [...this.warnings], reached: this.reached,
+      ...(this.reached === 'unsure' && { unsure: this.deleted ? 'deleted' : 'address' }) });
   }
 }

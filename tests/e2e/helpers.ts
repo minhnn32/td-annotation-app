@@ -1,14 +1,13 @@
 import { _electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Graph, Site, Transition } from '../../src/core/types';
 import { startSite, type TestSite } from '../site/server';
-import { test as base, watch } from './fixtures';
+import { tempDir, test as base, watch } from './fixtures';
+
+export { tempDir };
 
 export const FIXTURES = resolve(__dirname, '../fixtures/graphs');
-
-export const tempDir = (): string => mkdtempSync(join(tmpdir(), 'tda-e2e-'));
 
 export interface Launched { app: ElectronApplication; page: Page; dataDir: string }
 
@@ -56,7 +55,7 @@ const json = (...path: string[]) => JSON.parse(readFileSync(join(...path), 'utf8
 /** For each stored graph the website it was saved under, as "name address". */
 export function storedWebsites(dataDir: string): Record<string, string> {
   const sites = new Map<string, string>(
-    json(dataDir, 'sites.json').map((s: { id: string; name: string; baseUrl: string }) => [s.id, `${s.name} ${s.baseUrl}`]));
+    json(dataDir, 'sites.json').sites.map((s: { id: string; name: string; baseUrl: string }) => [s.id, `${s.name} ${s.baseUrl}`]));
   return Object.fromEntries(readdirSync(join(dataDir, 'graphs')).filter((f) => f.endsWith('.json'))
     .map((f) => json(dataDir, 'graphs', f)).map((g) => [g.name, sites.get(g.siteId)]));
 }
@@ -92,7 +91,7 @@ export function seed(baseUrl: string, graphs: (Partial<Graph> & Pick<Graph, 'nam
 
 export const storedGraph = (dataDir: string, fingerprint = 'g0'): Graph => json(dataDir, 'graphs', `${fingerprint}.json`);
 
-export const storedSite = (dataDir: string): Site => json(dataDir, 'sites.json')[0];
+export const storedSite = (dataDir: string): Site => json(dataDir, 'sites.json').sites[0];
 
 /** The page shown in the browser column. */
 export async function sitePage(app: ElectronApplication, page: Page): Promise<Page> {

@@ -42,18 +42,25 @@ export function registerResultsIpc(win: BrowserWindow, library: Library): void {
     export: async (fingerprints) => {
       const { annotator, installation, graphs, sites } = library.toExport(fingerprints);
       const now = new Date();
-      const text = JSON.stringify(exportResults(annotator, graphs, sites, now.toISOString(), installation));
+      const { file, skipped } = exportResults(annotator, graphs, sites, now.toISOString(), installation);
+      const count = file.graphs.length;
+      if (!count) {
+        throw new Error(`nothing can be exported: ${skipped.map(({ name, reason }) => `"${name}" (${reason})`).join(', ')}`);
+      }
+      // indented, so that people can look through it before they share it
+      let text = JSON.stringify(file, null, 2);
+      if (Buffer.byteLength(text) > MAX_RESULTS_BYTES) text = JSON.stringify(file);
       if (Buffer.byteLength(text) > MAX_RESULTS_BYTES) {
         throw new Error('these graphs make a file larger than 50 MB: export fewer graphs at a time');
       }
       // Windows shows only the title of a save dialog, so the number is in it too
-      const many = `${graphs.length} ${graphs.length === 1 ? 'graph' : 'graphs'}`;
+      const many = `${count} ${count === 1 ? 'graph' : 'graphs'}`;
       const path = await chooseSave(win, { title: `Export results: ${many}`, message: `${many} will be saved in this file`,
         defaultPath: inDocuments(resultsFileName(annotator, now)),
         filters: [{ name: 'Results (.json)', extensions: ['json'] }] });
       if (!path) return null;
       await writeOut(path, text);
-      return { graphs: graphs.length, path };
+      return { graphs: count, path, skipped };
     },
     get: () => view(),
     add: async () => {
