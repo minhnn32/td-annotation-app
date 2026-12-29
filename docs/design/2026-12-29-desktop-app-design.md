@@ -1,13 +1,15 @@
 # Desktop annotation app: design
 
-Status: **draft, waiting for approval**. Items marked *(proposed)* are suggestions nobody has confirmed yet.
+Status: **approved 2026-12-29**, with these decisions: Electron; Windows first; no admins, everyone imports and manages
+their own graphs and results are combined later; recording a corrected path is optional. Items marked *(my call)* were
+filled in by the designer and can still be changed.
 
 ## 1. Why
 
 Annotators find the web tool too slow, most of all when checking transitions by hand. They switch between the tool,
 a browser tab and the path text for every row, and answer "does this page exist?" again and again: the Swag Labs
 diagram from Qwen has 32 transitions but only 8 screens, so the question comes up 64 times, plus the Screens tab.
-Each annotator also has several diagrams to do, and today an admin must import and assign them one at a time.
+Each annotator also has several diagrams to do, and in the web tool an admin must import and assign them one at a time.
 
 ## 2. Goals and limits
 
@@ -24,13 +26,14 @@ Not included:
 
 - Finding transitions the diagram missed. The rubric only judges what is in the diagram.
 - Showing the agent annotator's or other people's answers.
-- Replacing the server or the web tool. Both keep working.
+- A server. The app works alone; the existing web tool and its answers are not touched.
+- A Mac version for now (nothing in the design prevents one).
 
 ## 3. Ways to build it
 
 | Option | For | Against |
 |---|---|---|
-| **Electron** *(proposed)* | Same Chromium engine on Windows and Mac, so recording and replay behave the same | Large download (100 MB or more) |
+| **Electron** (chosen) | Same Chromium engine on Windows and Mac, so recording and replay behave the same | Large download (100 MB or more) |
 | Tauri | Small download | A different browser engine per system; recording must work on both |
 | Chrome extension | Quickest, no installer | A side panel, not a standalone app |
 
@@ -51,8 +54,8 @@ Not included:
 - Graphs are grouped by website. Graphs of one site share its address, login, starting states and example pages.
 - **Open** goes to the first unanswered transition. "Next graph" moves on without returning to this page.
 - **Skip for now** takes an optional reason (too long, site down) and leaves the graph out of the annotator's to-do count.
-- **Remove from my list** hides the graph and keeps its answers, so it can be restored. Only an admin can delete a
-  graph or its answers for everyone.
+- **Remove from my list** hides the graph and keeps its answers, so it can be restored.
+- **Export results** and **Combine results**: see section 8.
 
 ### Importing a folder
 
@@ -62,7 +65,7 @@ Not included:
 
 ```
  File                         Name                 Site       Address              Items  Result
- [x] swaglabs.json            swaglabs             swaglabs   http://...:20001        32  already on server: add to my list
+ [x] swaglabs.json            swaglabs             swaglabs   http://...:20001        32  already in my list
  [x] wagtail-haiku-5.5.json   wagtail-haiku-5.5    wagtail    http://...:20007       120  new
  [x] shop.json                shop                 shop       [type address]          18  address needed
  [ ] swaglabs.json (v2/)      swaglabs             swaglabs   http://...:20001        35  same name, different content: rename
@@ -75,12 +78,10 @@ Rules:
 
 - **Address:** diagram files do not contain one. The app suggests it from a known site whose name starts the file name,
   otherwise the annotator types it once per site.
-- **Name:** the file name without `.json`, with characters the server does not allow replaced by `-`.
-- **Same graph, same record:** files are compared by content. If two annotators import the same folder, both get the
-  same graph on the server, so their answers can be compared.
+- **Name:** the file name without `.json`; it can be edited in the preview.
+- **Same graph:** files are compared by content (a fingerprint). Importing the same content again adds nothing, and results
+  from different people are matched by it, even if they named the file differently.
 - **Never overwrite:** the same name with different content must be renamed.
-- **Who may import** *(proposed)*: every annotator, and the graph goes on their own list. An admin can also give a
-  selection of graphs to several people at once.
 
 ## 5. Annotating
 
@@ -117,16 +118,16 @@ Rules:
 
   "Is this the right unit?" (granularity) is asked at the same moment.
 - **Same site, another graph:** the annotator's own earlier screen answers are suggested, marked "from swaglabs", and
-  count only once confirmed. A "confirm all" button is offered. *(proposed)*
+  count only once confirmed. A "confirm all" button is offered. *(my call)*
 - **Patterns** such as `/inventory-item.html?id={id}` open the annotator's remembered example page. The first time, the
   app uses the page they are on when it matches.
-- **Reasons for "no"** on actions: wrong step, missing step, unneeded step, bad label, no path. *(proposed)*
+- **Reasons for "no"** on actions: wrong step, missing step, unneeded step, bad label, no path. *(my call)*
 - **Keyboard shortcuts** use Ctrl/Cmd so they also work while the website has the focus.
 
 ## 6. Recording and replay
 
-**Record.** Recording starts on the source page. Each click, hover needed to open something, and form submit becomes a
-step. The app reports when the destination is reached. Steps can be deleted or renamed before saving.
+**Record.** Recording starts on the source page. Each click and form submit becomes a step. A hover that opens
+something is added with a key (Ctrl+H, element under the pointer), because not every mouse movement matters. The app reports when the destination is reached. Steps can be deleted or renamed before saving.
 
 - The label is the element's visible text. If there is none, or it is only a number, the app asks for a name a user
   would recognise (rubric v3.1: "Cart", not "2" or "Cart, empty").
@@ -139,51 +140,36 @@ step. The app reports when the destination is reached. Steps can be deleted or r
 The annotator still gives the answer.
 
 **Saving a correction.** It is stored next to the original path and never replaces it, so "actions correct" stays "no"
-and the model's score does not change. Recording is optional for a "no". *(proposed)*
+and the model's score does not change. Recording is optional: an annotator who cannot
+find the correct path leaves it empty.
 
 ## 7. Website state
 
 - Each site has its own saved browser session, kept only on the annotator's computer.
 - The app warns when a page redirects to login, so an expired session is not taken for a missing page.
 - Starting states (for example "2 items in cart") are recorded once per site and run with one click. Reset clears the
-  site's session. *(proposed)*
+  site's session. *(my call)*
 - Before a click that looks like delete, buy, send or log out, the app asks for confirmation.
 
-## 8. How it connects to the server
+## 8. Storage and results
 
-The app signs in to the existing `td-annotation-tool` server and uses its API. Answers save as they are given; if the
-connection drops they are kept locally and sent later.
+Everything is stored on the annotator's computer, one file per graph, saved after every answer. On first start the app asks
+for the annotator's name.
 
-Needed on the server, all as additions so current answers stay as they are:
+- **Export results** writes one file with the chosen graphs, answers, notes, reasons and recorded paths. Website sessions,
+  passwords and example pages are never included.
+- **Combine results** takes several people's files, matches graphs by fingerprint and writes a CSV of all answers, plus
+  the rubric's scores: precision per annotator and agreement between each pair.
 
-| Addition | Purpose |
-|---|---|
-| Import several diagrams in one request, with a preview mode and a result per file | folder import |
-| Content fingerprint and site on each diagram | recognise the same graph; group by site |
-| Annotators may import, and assign a graph to themselves (today admin only) | managing their own list |
-| Hidden / skipped state and reason on an assignment | managing their own list |
-| Recorded paths and reasons on a transition answer, included in the export | corrections |
-
-The live service is changed only after a database backup and when nobody is annotating. Website sessions, passwords and
-example pages are never sent to the server.
-
-**Website content is not trusted.** The browser column has no access to the app's own functions, files or server login.
+**Website content is not trusted.** The browser column has no access to the app's own functions, or files.
 
 ## 9. Order of work
 
-1. My graphs, folder import, browser column, answering transitions with screens included.
-2. Recording, replay and saving corrections.
-3. Starting states, answers suggested across graphs, reasons for "no".
+Plan: `docs/superpowers/plans/2026-12-29-desktop-app.md`. Tests use a small local website with a login and a cart.
 
-Each stage gives a usable app. Tests use a small local website, including a Swag Labs-like cart and login, and cover
-import (duplicates, bad files, name clashes), screen-to-transition answers, recording and replay.
+The Windows version is a zip to unpack and run. An installer needs a Windows machine (or Wine) to build.
 
-## 10. Open questions
+## 10. Still open
 
-1. Is Electron fine?
-2. May every annotator import graphs, or only admins?
-3. Is recording a correction optional for a "no"?
-4. Is there a Mac for building and testing? Without a paid Apple developer account, Mac users see a security warning the
-   first time they open the app.
-5. Rubric: do unneeded steps make the actions wrong, and how is a row without a path judged? Both are still undecided,
-   and the app should show the final wording.
+Rubric: do unneeded steps make the actions wrong, and how is a row without a path judged? The app records the reason
+("unneeded step", "no path") so either decision can be applied later without annotating again.

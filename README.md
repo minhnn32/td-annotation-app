@@ -2,6 +2,6 @@
 
 Desktop app (Windows and Mac) for checking screen transition diagrams: the graph on the left, the live website on the right.
 
-It uses the accounts, diagrams and answers of the `td-annotation-tool` server.
+Everything is stored on your own computer; results from several people are combined from exported files.
 
-**Status: design only, no code yet.** See [docs/design/2026-12-29-desktop-app-design.md](docs/design/2026-12-29-desktop-app-design.md).
+**Status: being built.** See [docs/design/2026-12-29-desktop-app-design.md](docs/design/2026-12-29-desktop-app-design.md).
