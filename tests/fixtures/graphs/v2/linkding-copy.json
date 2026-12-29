@@ -1,0 +1,19 @@
+[
+ {
+  "role": "user",
+  "origin": "/bookmarks",
+  "destination": "/settings",
+  "relation": "ボタンクリック",
+  "label": "Settings",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Settings"
+   ]
+  ],
+  "evidence": [
+   "app.js:1"
+  ],
+  "cause": ""
+ }
+]

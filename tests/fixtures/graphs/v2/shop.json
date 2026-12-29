@@ -1,0 +1,19 @@
+[
+ {
+  "role": "user",
+  "origin": "/inventory.html",
+  "destination": "/item.html",
+  "relation": "ボタンクリック",
+  "label": "Backpack",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Backpack"
+   ]
+  ],
+  "evidence": [
+   "app.js:1"
+  ],
+  "cause": ""
+ }
+]

@@ -1,0 +1,79 @@
+:root {
+  --bg: #f7f7f5; --panel: #fff; --line: #d9d9d4; --text: #1f2328; --muted: #5c636b;
+  --accent: #1d5fbf; --warn-bg: #fff4d6; --warn-line: #d9a514; --bad: #a3261b; --good: #1f7a3a;
+  font: 14px/1.45 system-ui, "Segoe UI", sans-serif;
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; }
+h1 { font-size: 20px; margin: 0; }
+h1:focus { outline: none; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+p { margin: 4px 0; }
+.muted { color: var(--muted); }
+.hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+button, input, select { font: inherit; color: inherit; }
+button, select, input:not([type=checkbox]) {
+  background: var(--panel); border: 1px solid #b9bbb6; border-radius: 6px; padding: 5px 10px; min-width: 0;
+}
+button { cursor: pointer; white-space: nowrap; }
+button:hover:enabled { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
+:focus-visible { outline: 3px solid #f08c00; outline-offset: 1px; }
+
+#banner p { margin: 0; padding: 8px 24px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line);
+  overflow-wrap: anywhere; }
+
+header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; }
+.toolbar, .buttons, .selection-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.toolbar input[type=search] { width: 240px; }
+.buttons { justify-content: flex-end; }
+
+.welcome { margin: auto; width: 420px; max-width: 100%; display: flex; flex-direction: column; gap: 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 28px; }
+
+.graph-list { flex: 1; min-height: 0; overflow: auto; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; }
+.empty { padding: 32px; text-align: center; color: var(--muted); }
+details { border-bottom: 1px solid var(--line); }
+summary { padding: 8px 12px; cursor: pointer; background: #eeeeea; overflow-wrap: anywhere; }
+summary .muted { margin-left: 16px; }
+ul { list-style: none; margin: 0; padding: 0; }
+.graph-list li { display: grid; align-items: center; gap: 12px; padding: 6px 12px 6px 24px;
+  grid-template-columns: 16px minmax(0, 2fr) 110px minmax(80px, 1fr) 64px minmax(0, 1.2fr) 64px; }
+.graph-list li + li { border-top: 1px solid #ecece8; }
+.graph-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.status { overflow-wrap: anywhere; }
+.status.done { color: var(--good); }
+.status.in_progress { color: var(--accent); }
+.status.todo, .status.skipped { color: var(--muted); }
+
+dialog { border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: 420px; }
+dialog::backdrop { background: rgb(0 0 0 / .35); }
+dialog label { display: block; margin-bottom: 4px; }
+dialog input { width: 100%; }
+
+.preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.table-box { min-height: 0; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere; }
+th { position: sticky; top: 0; background: #eeeeea; font-weight: 600; }
+td input:not([type=checkbox]) { width: 100%; }
+th:nth-child(1) { width: 36px; }
+th:nth-child(2) { width: 17%; }
+th:nth-child(3) { width: 15%; }
+th:nth-child(4) { width: 11%; }
+th:nth-child(5) { width: 18%; }
+th:nth-child(6) { width: 64px; }
+.result.problem { color: var(--bad); }
+
+.outcomes { flex: 0 1 auto; min-height: 0; overflow: auto; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; }
+.outcomes li { padding: 6px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

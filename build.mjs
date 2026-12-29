@@ -1,5 +1,5 @@
 // Bundles each entry point into out/, skipping the ones that do not exist yet.
-import { existsSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, rmSync } from 'node:fs';
 import { build } from 'esbuild';
 
 const node = { platform: 'node', format: 'cjs', external: ['electron'] };
@@ -19,3 +19,4 @@ await Promise.all(
     .map(({ entry, out, ...options }) =>
       build({ entryPoints: [entry], outfile: out, bundle: true, sourcemap: true, logLevel: 'warning', ...options })),
 );
+for (const file of ['index.html', 'styles.css']) cpSync(`src/renderer/${file}`, `out/renderer/${file}`);

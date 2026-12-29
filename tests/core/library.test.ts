@@ -1,0 +1,134 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Library } from '../../src/core/library';
+import { Store } from '../../src/core/store';
+import { transition } from './make';
+
+let dir: string;
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'tda-lib-')); });
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const open = () => new Library(new Store(dir));
+const file = (relPath: string, origin = '/a') => ({ relPath, text: JSON.stringify([transition(origin)]) });
+const ask = (row: { fingerprint: string; name: string; siteName: string }, baseUrl = 'http://shop.test') =>
+  ({ fingerprint: row.fingerprint, name: row.name, siteName: row.siteName, baseUrl });
+
+/** A library with one imported graph called "shop". */
+function withShop() {
+  const lib = open();
+  const [row] = lib.plan([file('shop.json')]);
+  lib.importRows([ask(row)]);
+  return { lib, fp: row.fingerprint };
+}
+
+describe('importRows', () => {
+  it('stores the graph with the transitions main read itself', () => {
+    const lib = open();
+    const [row] = lib.plan([file('shop.json')]);
+    const forged = { ...ask(row), transitions: [transition('/evil')] };
+    expect(lib.importRows([forged])).toEqual([{ fingerprint: row.fingerprint, ok: true, message: 'imported' }]);
+    const stored = new Store(dir).load();
+    expect(stored.graphs[0].transitions[0].origin).toBe('/a');
+    expect(stored.graphs[0]).toMatchObject({ name: 'shop', status: 'todo', hidden: false, skipReason: '' });
+    expect(stored.sites).toMatchObject([{ name: 'shop', baseUrl: 'http://shop.test' }]);
+    expect(stored.graphs[0].siteId).toBe(stored.sites[0].id);
+  });
+
+  it('makes one site out of rows with the same address', () => {
+    const lib = open();
+    const rows = lib.plan([file('one.json', '/1'), file('two.json', '/2')]);
+    lib.importRows([ask(rows[0]), ask(rows[1], 'HTTP://shop.test/')]);
+    const { sites, graphs } = lib.state();
+    expect(sites).toHaveLength(1);
+    expect(new Set(graphs.map((g) => g.siteId))).toEqual(new Set([sites[0].id]));
+  });
+
+  it.each([
+    ['an unknown fingerprint', { fingerprint: 'nope' }, 'choose the folder or files again'],
+    ['a bad address', { baseUrl: 'file:///x' }, 'must start with http://'],
+    ['an empty name', { name: '' }, 'type a name'],
+    ['a name that is not text', { name: 5 }, 'choose the folder or files again'],
+  ])('refuses %s', (_what, over, says) => {
+    const lib = open();
+    const [row] = lib.plan([file('shop.json')]);
+    const [result] = lib.importRows([{ ...ask(row), ...over } as never]);
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain(says);
+    expect(lib.state().graphs).toEqual([]);
+  });
+
+  it('refuses a taken name and a graph that is already in the list, and goes on', () => {
+    const { lib, fp } = withShop();
+    const rows = lib.plan([file('shop.json'), file('x.json', '/x'), file('y.json', '/y')]);
+    const results = lib.importRows([ask(rows[0]), ask({ ...rows[1], name: 'shop' }), ask(rows[2])]);
+    expect(results.map((r) => r.ok)).toEqual([false, false, true]);
+    expect(results[0].message).toContain('already in my list');
+    expect(results[1].message).toContain('already called "shop"');
+    expect(lib.state().graphs.map((g) => g.fingerprint)).toContain(fp);
+  });
+
+  it('restores a removed graph and keeps its answers', () => {
+    const { lib, fp } = withShop();
+    lib.updateGraph(fp, { hidden: true });
+    const stored = new Store(dir).load().graphs[0];
+    new Store(dir).saveGraph({ ...stored, screens: { '/a': { exists: 'yes', note: '' } } });
+    const again = open();
+    const [row] = again.plan([file('renamed.json')]);
+    expect(row.result).toBe('restore_hidden');
+    expect(again.importRows([ask(row, '')])[0]).toMatchObject({ ok: true, message: 'restored to my list' });
+    expect(new Store(dir).load().graphs[0]).toMatchObject({ name: 'shop', hidden: false, screens: { '/a': { exists: 'yes' } } });
+  });
+});
+
+describe('updateGraph', () => {
+  it('saves allowed fields', () => {
+    const { lib, fp } = withShop();
+    lib.updateGraph(fp, { status: 'skipped', skipReason: 'too long' });
+    expect(new Store(dir).load().graphs[0]).toMatchObject({ status: 'skipped', skipReason: 'too long' });
+  });
+
+  it.each([
+    [{ transitions: [] }], [{ answers: {} }], [{ status: 'finished' }], [{ hidden: 'yes' }], [{ name: '  ' }],
+    [{ skipReason: 3 }], [null], [[]],
+  ])('refuses %j', (patch) => {
+    const { lib, fp } = withShop();
+    expect(() => lib.updateGraph(fp, patch as never)).toThrow();
+    expect(new Store(dir).load().graphs[0]).toMatchObject({ name: 'shop', status: 'todo', hidden: false });
+  });
+
+  it('refuses an unknown fingerprint', () => {
+    expect(() => withShop().lib.updateGraph('../sites', { hidden: true })).toThrow(/not in your list/);
+  });
+});
+
+describe('updateSite', () => {
+  it('saves a new address in its normal form', () => {
+    const { lib } = withShop();
+    lib.updateSite({ ...lib.state().sites[0], baseUrl: 'http://Other.test/' });
+    expect(new Store(dir).load().sites[0].baseUrl).toBe('http://other.test');
+  });
+
+  it.each([
+    [{ id: 'unknown' }], [{ baseUrl: 'file:///x' }], [{ name: '' }], [{ examples: { a: 1 } }], [{ startStates: [{}] }],
+  ])('refuses %j', (over) => {
+    const { lib } = withShop();
+    expect(() => lib.updateSite({ ...lib.state().sites[0], ...over } as never)).toThrow();
+    expect(new Store(dir).load().sites[0].baseUrl).toBe('http://shop.test');
+  });
+});
+
+describe('annotator and state', () => {
+  it('trims and keeps the name, and refuses an empty one', () => {
+    open().setAnnotator('  Aki ');
+    expect(open().state().annotator).toBe('Aki');
+    expect(() => open().setAnnotator(' ')).toThrow();
+  });
+
+  it('sends progress, not transitions, to the window', () => {
+    const [g] = withShop().lib.state().graphs;
+    expect(g).toMatchObject({ done: 0, total: 1 });
+    expect(g).not.toHaveProperty('transitions');
+  });
+});

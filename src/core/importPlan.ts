@@ -13,11 +13,13 @@ export function isIgnored(relPath: string): boolean {
 
 const fileName = (relPath: string): string => relPath.split(/[\\/]/).pop()!.replace(/\.json$/i, '');
 
-/** The known site with the longest name that starts the file name, up to a separator. */
+/** Whether the file name starts with the website name, up to a separator. */
+const startsWithSite = (name: string, site: string): boolean =>
+  name.startsWith(site) && /^([-_.]|$)/.test(name.slice(site.length));
+
+/** The known site with the longest name that starts the file name. */
 function siteOf(name: string, sites: Site[]): Site | undefined {
-  return sites
-    .filter((s) => name.startsWith(s.name) && /^([-_.]|$)/.test(name.slice(s.name.length)))
-    .sort((a, b) => b.name.length - a.name.length)[0];
+  return sites.filter((s) => startsWithSite(name, s.name)).sort((a, b) => b.name.length - a.name.length)[0];
 }
 
 function freeName(name: string, taken: Set<string>): string {
@@ -31,7 +33,11 @@ export function planImport(files: ImportFile[], sites: Site[], graphs: Graph[]):
   const inList = new Map(graphs.map((g) => [g.fingerprint, g]));
   const names = new Set(graphs.map((g) => g.name));
   // a suggested name must not be the name of another file of this import either
-  const reserved = new Set([...names, ...wanted.map((f) => fileName(f.relPath))]);
+  const fileNames = wanted.map((f) => fileName(f.relPath));
+  const reserved = new Set([...names, ...fileNames]);
+  // for a website not known yet: the shortest file name of this import that starts this one
+  const newSiteName = (name: string): string =>
+    fileNames.filter((stem) => startsWithSite(name, stem)).sort((a, b) => a.length - b.length)[0] ?? name;
   const seen = new Map<string, ImportRow>();   // fingerprint -> row of the first file with that content
 
   return wanted.map((file): ImportRow => {
@@ -52,7 +58,7 @@ export function planImport(files: ImportFile[], sites: Site[], graphs: Graph[]):
     }
 
     const site = siteOf(name, sites);
-    const row: ImportRow = { relPath: file.relPath, name, siteName: site?.name ?? name, baseUrl: site?.baseUrl ?? '',
+    const row: ImportRow = { relPath: file.relPath, name, siteName: site?.name ?? newSiteName(name), baseUrl: site?.baseUrl ?? '',
       count: transitions.length, result: 'new', message: 'new', selected: true, fingerprint: print, transitions };
 
     const same = inList.get(print);

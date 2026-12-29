@@ -131,3 +131,14 @@ describe('planImport', () => {
     });
   });
 });
+
+describe('site names for a website the app does not know yet', () => {
+  const file = (relPath: string, origin: string) => ({ relPath, text: JSON.stringify([transition(origin)]) });
+
+  it('groups files whose names start with the name of another file of the import', () => {
+    const rows = planImport(
+      [file('shop-haiku-5.5.json', '/1'), file('shop.json', '/2'), file('shopping.json', '/3'), file('wiki-a.json', '/4')],
+      [], []);
+    expect(rows.map((r) => r.siteName)).toEqual(['shop', 'shop', 'shopping', 'wiki-a']);
+  });
+});

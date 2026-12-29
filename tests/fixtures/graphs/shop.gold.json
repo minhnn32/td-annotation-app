@@ -1,0 +1,36 @@
+[
+ {
+  "role": "user",
+  "origin": "/inventory.html",
+  "destination": "/cart.html",
+  "relation": "ボタンクリック",
+  "label": "Cart",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Cart"
+   ]
+  ],
+  "evidence": [
+   "app.js:1"
+  ],
+  "cause": ""
+ },
+ {
+  "role": "user",
+  "origin": "/cart.html",
+  "destination": "/checkout.html",
+  "relation": "ボタンクリック",
+  "label": "Checkout",
+  "provenance": "confirmed",
+  "paths": [
+   [
+    "Checkout"
+   ]
+  ],
+  "evidence": [
+   "app.js:1"
+  ],
+  "cause": ""
+ }
+]
