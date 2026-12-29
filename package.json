@@ -10,18 +10,66 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "npm run build && playwright test tests/e2e --pass-with-no-tests",
-    "start": "npm run build && electron ."
+    "start": "npm run build && electron .",
+    "dist:win": "node build.mjs --release && electron-builder --win zip --x64 --publish never",
+    "check:package": "node build.mjs --release && electron-builder --linux dir --x64 --publish never && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/package-check.mjs",
+    "release": "npm run typecheck && npm test && npm run e2e && npm run dist:win && npm run check:package"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
+    "@electron/fuses": "^1.8.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
+    "cytoscape": "^3.35.1",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
-  "dependencies": {
-    "cytoscape": "^3.35.1"
+  "productName": "TD Annotation",
+  "author": "TD Annotation",
+  "build": {
+    "appId": "app.td-annotation",
+    "files": [
+      "out/**/*",
+      "!**/*.map"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "asar": true,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US",
+      "ja"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "executableName": "TD Annotation",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "executableName": "td-annotation",
+      "icon": "build/icon.png"
+    },
+    "artifactName": "${name}-${version}-${os}-${arch}.${ext}"
   }
 }

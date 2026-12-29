@@ -13,11 +13,16 @@ const targets = [
     loader: { '.md': 'text' } },
 ];
 
+// a release build carries no source maps
+const release = process.argv.includes('--release');
+
 rmSync('out', { recursive: true, force: true });
 await Promise.all(
   targets
     .filter(({ entry }) => existsSync(entry))
     .map(({ entry, out, ...options }) =>
-      build({ entryPoints: [entry], outfile: out, bundle: true, sourcemap: true, logLevel: 'warning', ...options })),
+      build({ entryPoints: [entry], outfile: out, bundle: true, sourcemap: !release, logLevel: 'warning', ...options })),
 );
 for (const file of ['index.html', 'styles.css']) cpSync(`src/renderer/${file}`, `out/renderer/${file}`);
+// cytoscape is bundled into the page, so its licence has to travel with it
+cpSync('node_modules/cytoscape/LICENSE', 'out/THIRD-PARTY-LICENSES.txt');

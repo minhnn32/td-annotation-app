@@ -12,7 +12,7 @@ if (process.env.TDA_DATA_DIR) app.setPath('userData', process.env.TDA_DATA_DIR);
 function createWindow(library: Library): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280, height: 800, useContentSize: true, minWidth: 900, minHeight: 600,
-    title: 'Diagram annotation', backgroundColor: '#f7f7f5',
+    title: 'TD Annotation', backgroundColor: '#f7f7f5',
     webPreferences: { preload: join(__dirname, '../preload/app.js'), contextIsolation: true, sandbox: true,
       nodeIntegration: false,
       // Electron would download dictionaries for it
