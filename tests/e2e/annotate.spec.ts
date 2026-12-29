@@ -315,23 +315,200 @@ test('shortcuts work while the website has the keyboard', async ({ site }) => {
   await app.close();
 });
 
-test('a download is refused, and a page that asks to stay is left all the same', async ({ site }) => {
-  const { app, page, web } = await openShop(site);
-  await app.evaluate(({ session }) => {
-    session.fromPartition('persist:site-s1').on('will-download', (event) => {
-      (globalThis as { refused?: boolean }).refused = event.defaultPrevented;
-    });
-  });
-  await address(page).fill('/orders.csv');
-  await address(page).press('Enter');
-  await expect.poll(() => app.evaluate(() => (globalThis as { refused?: boolean }).refused)).toBe(true);
+test('a page that never arrives is reported instead of showing the page before it', async ({ site }) => {
+  const { app, page, web } = await openShop(site, [{ name: 'shop', transitions: [
+    move('/inventory.html', '/orders.csv'), move('/orders.csv', '/empty'), move('/empty', '/to-app'), move('/to-app', '/cart.html')] }]);
+  await expect(web.getByRole('heading', { name: 'Products' })).toBeVisible();
+  const area = page.locator('.site-area');
+  for (const [text, says] of [['→ /empty', 'This address is a file download, so there is no page to show.'],
+    ['→ /to-app', 'The website answered without a page.'], ['→ /cart.html', '"shopapp://open", which is not a web page.']]) {
+    await row(page, text).click();
+    await expect(area.getByRole('alert')).toContainText(says);
+    await expect.poll(() => siteVisible(app)).toBe(false);
+    await expect(page.getByText('Loading…')).toHaveCount(0);
+  }
+  await expect(address(page)).toHaveValue(`${site.url}/to-app`);
+  // the page before it is still there, but only when asked for
+  await page.getByRole('button', { name: 'Show the page before' }).click();
+  await expect.poll(() => siteVisible(app)).toBe(true);
   await expect(address(page)).toHaveValue(`${site.url}/inventory.html`);
-  await expect(page.getByText('Loading…')).toHaveCount(0);
+  await app.close();
+});
 
+test('a page that asks to stay is left all the same', async ({ site }) => {
+  const { app, page, web } = await openShop(site);
   await web.evaluate(() => { window.onbeforeunload = (event) => event.preventDefault(); });
   await web.getByRole('button', { name: 'Open Menu' }).click();
   await row(page, '→ /checkout.html').click();
   await expect(web).toHaveURL(`${site.url}/cart.html`);
+  await app.close();
+});
+
+test('a page that closes itself or crashes can be opened again', async ({ site }) => {
+  const { app, page, web } = await openShop(site, [{ name: 'shop', transitions: [
+    move('/links.html', '/cart.html'), move('/cart.html', '/links.html')] }]);
+  await web.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByText('The website closed its page.')).toBeVisible();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect((await sitePage(app, page)).getByRole('heading', { name: 'Links' })).toBeVisible();
+  await expect.poll(() => siteVisible(app)).toBe(true);
+
+  await app.evaluate(({ webContents }) => {
+    webContents.getAllWebContents().find((wc) => wc.getURL().startsWith('http'))!.forcefullyCrashRenderer();
+  });
+  await expect(page.getByText('The page stopped working.')).toBeVisible();
+  await row(page, '→ /links.html').click();
+  await expect(address(page)).toHaveValue(`${site.url}/cart.html`);
+  await expect(page.getByText('The page stopped working.')).toHaveCount(0);
+  await expect.poll(() => siteVisible(app)).toBe(true);
+  await app.close();
+});
+
+test('login: sent there after a click is reported, going there on purpose is not', async ({ site }) => {
+  const { app, page, web } = await openShop(site, [{ name: 'shop', transitions: [move('/links.html', '/cart.html')] }]);
+  const banner = page.getByText('your session may have expired');
+  // by a script, a moment after the click; keys pressed before it change nothing
+  await web.getByRole('heading', { name: 'Links' }).click();
+  await web.keyboard.press('Shift');
+  await web.getByRole('button', { name: 'Save' }).click();
+  await expect(web).toHaveURL(`${site.url}/`);
+  await expect(banner).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open source' }).click();
+  await expect(banner).toBeHidden();
+  await web.getByRole('link', { name: 'Login' }).click();
+  await expect(web.getByLabel('Password')).toBeVisible();
+  // a wrong password leads back to the same form
+  await web.getByLabel('User name').fill('nobody');
+  await web.getByRole('button', { name: 'Login' }).click();
+  await expect.poll(() => site.requests.filter((r) => r === '/').length).toBe(3);
+  await expect(web.getByLabel('User name')).toHaveValue('');
+  await expect(page.getByText('Loading…')).toHaveCount(0);
+  await expect(banner).toBeHidden();
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(() => site.requests.filter((r) => r === '/').length).toBe(4);
+  await expect(banner).toBeHidden();
+
+  // once logged in, the same address is no longer expected
+  await web.getByLabel('User name').fill('user');
+  await web.getByLabel('Password').fill('secret');
+  await web.getByRole('button', { name: 'Login' }).click();
+  await expect(web).toHaveURL(`${site.url}/inventory.html`);
+  await web.evaluate(() => { setTimeout(() => { location.href = '/'; }, 0); });
+  await expect(banner).toBeVisible();
+  await app.close();
+});
+
+test('closing stops when an answer cannot be saved', async ({ site }) => {
+  const { app, page, dataDir } = await openShop(site);
+  const { chmodSync } = await import('node:fs');
+  const close = () => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+  await answer(page, 'Source exists?', 'Yes').click();
+  await expect.poll(() => storedGraph(dataDir).status).toBe('in_progress');
+  chmodSync(`${dataDir}/graphs`, 0o500);
+  await answer(page, 'Destination exists?', 'Yes').click();
+  await close();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('/cart.html');
+  await expect.poll(() => siteVisible(app)).toBe(false);
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog).toContainText('/cart.html');
+  chmodSync(`${dataDir}/graphs`, 0o700);
+  const closed = page.waitForEvent('close');
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await closed;
+  expect(storedGraph(dataDir).screens['/cart.html'].exists).toBe('yes');
+  await app.close().catch(() => {});
+});
+
+test('Close anyway closes without the answer', async ({ site }) => {
+  const { app, page, dataDir } = await openShop(site);
+  const { chmodSync } = await import('node:fs');
+  chmodSync(`${dataDir}/graphs`, 0o500);
+  await answer(page, 'Source exists?', 'Yes').click();
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+  const closed = page.waitForEvent('close');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close anyway' }).click();
+  await closed;
+  chmodSync(`${dataDir}/graphs`, 0o700);
+  expect(storedGraph(dataDir).screens).toEqual({});
+  await app.close().catch(() => {});
+});
+
+test('a slow page is covered, an error status is shown, and leaving unloads the website', async ({ site }) => {
+  const { app, page, web } = await openShop(site, [{ name: 'shop', transitions: [
+    move('/inventory.html', '/slow.html'), move('/slow.html', '/gone.html'), move('/gone.html', '/inventory.html')] }]);
+  await expect(web.getByRole('heading', { name: 'Products' })).toBeVisible();
+  await row(page, '→ /gone.html').click();
+  await expect(page.getByText('Waiting for the website')).toBeVisible();
+  await expect.poll(() => siteVisible(app)).toBe(false);
+  site.releaseSlow();
+  await expect.poll(() => siteVisible(app)).toBe(true);
+  await expect(page.getByText('Waiting for the website')).toHaveCount(0);
+  await row(page, '→ /inventory.html').click();
+  await expect(page.getByText('404 Not found')).toBeVisible();
+  await row(page, '→ /slow.html').click();
+  await expect(page.getByText('404 Not found')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'My graphs' }).click();
+  await expect.poll(() => app.context().pages().length).toBe(1);
+  await graphRow(page, 'shop').getByRole('button', { name: 'Open' }).click();
+  await expect((await sitePage(app, page)).getByRole('heading', { name: 'Products' })).toBeVisible();
+  await app.close();
+});
+
+test('a page on another address is not offered as an example, and the reason is given', async ({ site }) => {
+  const { app, page, web } = await openShop(site, [{ name: 'shop', transitions: [move('/item?id={id}', '/cart.html')] }]);
+  await expect(web.getByLabel('Password')).toBeVisible();
+  const elsewhere = site.url.replace('127.0.0.1', 'localhost');
+  await address(page).fill(`${elsewhere}/item?id=1`);
+  await address(page).press('Enter');
+  await expect(page.getByText(`The open page is on ${elsewhere}, but`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this page' })).toHaveCount(0);
+  await app.close();
+});
+
+test('the app itself refuses other schemes and calls from other pages', async ({ site }) => {
+  const { app, page, web, dataDir } = await openShop(site, [{ name: 'shop', transitions: [move('/links.html', '/cart.html')] }]);
+  await expect(web.getByRole('heading', { name: 'Links' })).toBeVisible();
+  // added after the app's listeners, so it sees whether those refused
+  await app.evaluate(({ webContents }) => {
+    const seen: [string, string, boolean][] = [];
+    Object.assign(globalThis, { seen });
+    const wc = webContents.getAllWebContents().find((c) => c.getURL().startsWith('http'))!;
+    for (const name of ['will-redirect', 'will-frame-navigate']) {
+      wc.on(name as 'will-navigate', (event) => {
+        if (event.url.startsWith('shopapp:')) seen.push([name, event.url, event.defaultPrevented]);
+      });
+    }
+  });
+  const seen = () => app.evaluate(() => (globalThis as unknown as { seen: unknown[] }).seen);
+  await web.getByRole('button', { name: 'Frame' }).click();
+  await expect.poll(seen).toContainEqual(['will-frame-navigate', 'shopapp://frame', true]);
+  // Playwright's own click would wait for the refused page
+  const follow = (name: string) => web.getByRole('link', { name }).evaluate((link) => { (link as HTMLElement).click(); });
+  await follow('Open in our app');
+  await expect.poll(seen).toContainEqual(['will-frame-navigate', 'shopapp://open', true]);
+  await page.getByRole('button', { name: 'Open source' }).click();
+  await follow('Open by redirect');
+  await expect.poll(seen).toContainEqual(['will-redirect', 'shopapp://open', true]);
+
+  // another window with the app's own bridge
+  const answers = await app.evaluate(async ({ app: electron, BrowserWindow }) => {
+    const other = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true,
+      preload: `${electron.getAppPath()}/out/preload/app.js` } });
+    await other.loadURL('about:blank');
+    const result = await other.webContents.executeJavaScript(`Promise.all([
+      window.api.getState().then(() => 'answered', (e) => e.message),
+      window.api.browser.setBounds(null).then(() => 'answered', (e) => e.message),
+      window.api.saveNow([['answerScreen', 'g0', '/cart.html', { exists: 'yes', note: '' }]]),
+    ])`);
+    other.destroy();
+    return result;
+  });
+  expect(answers[0]).toContain('not allowed');
+  expect(answers[1]).toContain('not allowed');
+  expect(storedGraph(dataDir).screens).toEqual({});
   await app.close();
 });
 
@@ -418,7 +595,6 @@ test('the website keeps to its column when the window or the divider moves; Help
   expect(storedGraph(dataDir).screens).toEqual({});
 
   await page.getByRole('button', { name: 'My graphs' }).click();
-  await expect.poll(() => siteVisible(app)).toBe(false);
   await app.close();
   const again = await launchApp({ dataDir });
   await graphRow(again.page, 'shop').getByRole('button', { name: 'Open' }).click();

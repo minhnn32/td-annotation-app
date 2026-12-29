@@ -12,6 +12,6 @@ const subscribe = (channel: string) => (listener: (data: unknown) => void) => {
 
 contextBridge.exposeInMainWorld('api', {
   ...methods(CHANNELS),
-  saveNow: (calls: unknown) => { ipcRenderer.sendSync(SAVE_NOW, calls); },
+  saveNow: (calls: unknown): unknown => ipcRenderer.sendSync(SAVE_NOW, calls),
   browser: { ...methods(BROWSER_CHANNELS), onState: subscribe(BROWSER_STATE), onShortcut: subscribe(BROWSER_SHORTCUT) },
 });

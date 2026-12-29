@@ -15,15 +15,10 @@ export function handle<M extends string>(win: BrowserWindow, channels: Record<M,
   }
 }
 
-/** The page waits for the answer: for what must be finished before the window closes. */
-export function answerSync(win: BrowserWindow, channel: string, handler: (arg: unknown) => void): void {
+/** The page waits for the result: for what must be finished before the window closes. */
+export function answerSync(win: BrowserWindow, channel: string, handler: (arg: unknown) => unknown): void {
   ipcMain.on(channel, (event, arg) => {
-    try {
-      if (allowed(win, event)) handler(arg);
-    } catch (e) {
-      console.error('saving before closing failed:', e);
-    } finally {
-      event.returnValue = null;
-    }
+    // without a return value the page would wait for ever
+    event.returnValue = allowed(win, event) ? handler(arg) : null;
   });
 }

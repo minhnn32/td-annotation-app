@@ -45,6 +45,16 @@ describe('Session', () => {
     expect(session.transition(0).reasons).toEqual([]);
   });
 
+  it('gives the "right unit" answer back when a screen exists after all', async () => {
+    const { session } = setup();
+    await session.setScreen('/a', { exists: 'yes', granularity: 'too_broad' });
+    await session.setScreen('/a', { exists: undefined });
+    await session.setScreen('/a', { exists: 'redirect' });
+    expect(session.screen('/a').granularity).toBeUndefined();
+    await session.setScreen('/a', { exists: 'yes' });
+    expect(session.screen('/a').granularity).toBe('too_broad');
+  });
+
   it('saves a note once, shortly after typing stops', async () => {
     const { session, saver } = setup();
     session.typeTransitionNote(0, 'a');

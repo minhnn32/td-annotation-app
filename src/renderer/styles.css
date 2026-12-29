@@ -192,3 +192,6 @@ main:has(.annotate) { padding: 0; }
 .help-text .shortcuts td { padding: 2px 8px 2px 0; border: 0; }
 .in-this-app { margin-top: 20px; padding: 8px 10px; background: #e9f0fb; border-radius: 6px; }
 kbd { font: inherit; border: 1px solid #b9bbb6; border-radius: 4px; padding: 0 5px; background: var(--bg); white-space: nowrap; }
+.http-status { flex: none; color: var(--bad); font-weight: 600; }
+.lost { max-height: 200px; overflow: auto; }
+.lost li { padding: 4px 0; overflow-wrap: anywhere; }

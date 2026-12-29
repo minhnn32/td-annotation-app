@@ -18,6 +18,7 @@ export function browserBar(site: Site, actions: BrowserBarActions) {
   const forward = button('→', actions.forward, { 'aria-label': 'Forward', title: 'Forward', disabled: true });
   const reload = button('↻', actions.reload, { 'aria-label': 'Reload', title: 'Reload', disabled: true });
   const loading = h('span', { className: 'loading', role: 'status' });
+  const status = h('span', { className: 'http-status', hidden: true, title: 'The answer of the website' });
   const login = h('p', { className: 'login-banner', role: 'alert', hidden: true });
   let url = '';
 
@@ -29,6 +30,7 @@ export function browserBar(site: Site, actions: BrowserBarActions) {
       actions.open(typedAddress(site, address.value));
       address.blur();
     } }, address, loading),
+    status,
     button('Log in', actions.logIn, { title: "Open the website's home page to log in. The login is kept on this computer." }),
     button('Reset', actions.reset, { title: 'Log out of the website and empty its cart, by deleting its cookies' }));
   address.onblur = () => { address.value = url; };
@@ -44,6 +46,8 @@ export function browserBar(site: Site, actions: BrowserBarActions) {
       forward.disabled = !state.canGoForward;
       reload.disabled = !state.url;
       loading.textContent = state.loading ? 'Loading…' : '';
+      status.textContent = state.status ?? '';
+      status.hidden = !state.status;
       const warn = state.loginRedirect ? 'The website sent you to a login page: your session may have expired. '
         + 'Log in below, then open the page again before you answer.' : '';
       if (login.textContent !== warn) login.textContent = warn;

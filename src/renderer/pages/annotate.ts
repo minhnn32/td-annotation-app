@@ -4,7 +4,7 @@ import type { BrowserState, GraphView } from '../../shared/api';
 import { shortcutOf, type ShortcutId } from '../../shared/shortcuts';
 import { answerCard } from '../annotate/answerCard';
 import { browserBar } from '../annotate/browserBar';
-import { confirmDialog } from '../annotate/confirm';
+import { confirmDialog, notSavedDialog } from '../annotate/confirm';
 import { divider } from '../annotate/divider';
 import { graphView } from '../annotate/graphView';
 import { helpPanel } from '../annotate/help';
@@ -158,7 +158,8 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
   const left = h('div', { className: 'left' }, work);
 
   // ---- right column ----
-  const area = siteArea((rect) => void browser.setBounds(rect), openUrl);
+  const area = siteArea((rect) => void browser.setBounds(rect),
+    { retry: openUrl, showPageBefore: () => void attempt(() => browser.showPageBefore()) });
   const reset = async (): Promise<void> => {
     const uncover = area.cover();
     const agreed = await confirmDialog(`Reset ${session.site.name}?`, 'This logs you out of the website and deletes its '
@@ -197,7 +198,25 @@ export function annotatePage(view: GraphView, go: AnnotateActions): () => void {
     event.preventDefault();
     run(id);
   };
-  const saveBeforeClosing = (): void => window.api.saveNow(session.unsaved());
+  let closeAnyway = false;
+  const saveBeforeClosing = (event: BeforeUnloadEvent): void => {
+    const calls = session.unsaved();
+    const failures = window.api.saveNow(calls);
+    if (!failures.length || closeAnyway) return;
+    event.preventDefault();
+    if (document.querySelector('dialog[open]')) return;
+    const uncover = area.cover();
+    void notSavedDialog(failures.map(({ call, reason }) => {
+      const [method, , item] = calls[call];
+      const t = method === 'answerTransition' ? graph.transitions[item] : null;
+      return { what: t ? `${t.origin} → ${t.destination}` : `Screen ${item}`, reason };
+    })).then((choice) => {
+      uncover();
+      closeAnyway = choice === 'close';
+      // closing saves once more
+      if (choice) window.close();
+    });
+  };
 
   show(h('div', { className: 'annotate' }, left, divider(left, area.cover),
     h('div', { className: 'site' }, siteBar.element, siteBar.login, area.element)));

@@ -1,11 +1,12 @@
-import { session, WebContentsView, type LoadURLOptions, type Session, type WebContents } from 'electron';
-import type { BrowserState } from '../shared/api';
+import { STATUS_CODES } from 'node:http';
+import { join } from 'node:path';
+import { session, WebContentsView, type DownloadItem, type Event, type LoadURLOptions, type Session, type WebContents } from 'electron';
+import { SITE_LINK, type BrowserState } from '../shared/api';
 import { shortcutOf, type ShortcutId } from '../shared/shortcuts';
 
 const ABORTED = -3;
 /** The app's own scripts run apart from the website's. */
 const WORLD = 1001;
-const USER_INPUT = new Set(['mouseDown', 'touchStart', 'gestureTap', 'rawKeyDown', 'keyDown']);
 
 /** Waits a moment, because many login pages are drawn by a script after loading. */
 const HAS_PASSWORD_FIELD = `new Promise((resolve) => {
@@ -47,75 +48,127 @@ export function siteSession(siteId: string): Session {
   return ses;
 }
 
-/** Origin, path and hash route: what tells one page from another. */
+const sentence = (text: string): string => text[0] + text.slice(1).toLowerCase();
+
+/** Host, path and hash route: what tells one page from another. */
 function pageOf(url: string): string {
-  const { origin, pathname, hash } = new URL(url);
+  if (!isWebAddress(url)) return '';
+  const { hostname, pathname, hash } = new URL(url);
   const route = /^#!?\//.test(hash) ? hash.split('?')[0] : '';
-  return (origin + pathname + route).replace(/[/#!]+$/, '');
+  return (hostname + pathname + route).replace(/[/#!]+$/, '');
+}
+
+/** A login page the annotator went to, one the website sent them to, or no login page. */
+type Login = 'expected' | 'sent' | null;
+
+export interface SiteViewEvents {
+  state(state: BrowserState): void;
+  shortcut(id: ShortcutId): void;
+  /** The page closed itself: this view is of no more use. */
+  gone(url: string): void;
 }
 
 /** The browser column: one website, drawn above the app's page, without any access to the app. */
 export class SiteView {
   readonly view: WebContentsView;
+  readonly webContents: WebContents;
+  private readonly ses: Session;
+  /** The page asked for, until it arrives. */
   private opening: string | null = null;
   private shown = '';
-  private error: string | undefined;
-  private loginRedirect = false;
-  /** The page asked for, by the app or by the annotator's last action; redirects do not change it. */
-  private requested = '';
-  private userActed = false;
+  private status: string | undefined;
+  private error: { url: string; text: string; pageBefore: boolean } | undefined;
+  /** Why the page being opened was refused. */
+  private refused: string | undefined;
+  /** The page the annotator chose to go to: opened by the app or typed, or the address of a clicked link. */
+  private aim = '';
+  /** Whether the page shown was chosen, and what is known about a login form in it and in the page before it. */
+  private chosen = false;
+  private login: Login = null;
+  private loginBefore: Login = null;
   private check = 0;
   private closed = false;
+  private readonly onDownload = (_event: Event, item: DownloadItem, contents: WebContents): void => {
+    if (contents === this.webContents) {
+      this.notArrived(item.getURL(), 'This address is a file download, so there is no page to show.');
+    }
+  };
 
-  constructor(siteId: string, private readonly on: { state(state: BrowserState): void; shortcut(id: ShortcutId): void }) {
-    this.view = new WebContentsView({ webPreferences: { session: siteSession(siteId), contextIsolation: true,
-      sandbox: true, nodeIntegration: false, spellcheck: false, focusOnNavigation: false } });
+  constructor(siteId: string, private readonly on: SiteViewEvents) {
+    this.ses = siteSession(siteId);
+    this.view = new WebContentsView({ webPreferences: { session: this.ses, contextIsolation: true,
+      preload: join(__dirname, '../site/preload.js'), sandbox: true, nodeIntegration: false, spellcheck: false,
+      focusOnNavigation: false } });
+    // the view forgets it when the page closes itself
+    this.webContents = this.view.webContents;
     this.view.setBackgroundColor('#ffffff');
     this.guard();
     this.watch();
-  }
-
-  get webContents(): WebContents {
-    return this.view.webContents;
   }
 
   /** Resolves when the page has loaded, failed or was replaced by a later one. */
   async open(url: string, options?: LoadURLOptions): Promise<void> {
     if (!isWebAddress(url)) throw new Error('only http and https addresses can be opened');
     // an earlier page that is still loading must not arrive after this one
+    this.opening = null;
     this.webContents.stop();
-    this.userActed = false;
-    this.requested = url;
+    this.aimAt(url);
     this.started(url);
     // a failure is reported through did-fail-load
     await this.webContents.loadURL(url, options).catch(() => {});
   }
 
   back(): void {
-    this.userActed = true;
-    this.webContents.navigationHistory.goBack();
+    this.go(-1);
   }
 
   forward(): void {
-    this.userActed = true;
-    this.webContents.navigationHistory.goForward();
+    this.go(1);
   }
 
   reload(): void {
-    this.userActed = true;
     this.webContents.reload();
+  }
+
+  showPageBefore(): void {
+    if (this.error?.pageBefore) this.error = undefined;
+    this.report();
+  }
+
+  fail(url: string, text: string): void {
+    this.check++;
+    this.shown = '';
+    this.opening = null;
+    this.status = undefined;
+    this.login = null;
+    this.error = { url, text, pageBefore: false };
+    this.report();
   }
 
   close(): void {
     this.closed = true;
-    this.webContents.close();
+    this.ses.off('will-download', this.onDownload);
+    if (!this.webContents.isDestroyed()) this.webContents.close();
+  }
+
+  private go(offset: 1 | -1): void {
+    const history = this.webContents.navigationHistory;
+    if (!history.canGoToOffset(offset)) return;
+    this.aimAt(history.getEntryAtIndex(history.getActiveIndex() + offset).url);
+    history.goToOffset(offset);
   }
 
   private guard(): void {
     const wc = this.webContents;
-    for (const name of ['will-navigate', 'will-redirect'] as const) {
-      wc.on(name as 'will-navigate', (event) => { if (!isWebAddress(event.url)) event.preventDefault(); });
-    }
+    const refuse = (event: { url: string; isMainFrame: boolean; preventDefault(): void }): void => {
+      // a frame may be empty or written by the page itself
+      if (isWebAddress(event.url) || (!event.isMainFrame && /^(about|blob|data):/.test(event.url))) return;
+      event.preventDefault();
+      if (event.isMainFrame) this.refused = `The website tried to open "${event.url}", which is not a web page.`;
+    };
+    // the main frame and all others
+    wc.on('will-frame-navigate', refuse);
+    wc.on('will-redirect', refuse);
     wc.setWindowOpenHandler(({ url, referrer, postBody }) => {
       if (isWebAddress(url)) {
         // not while the page is still inside its window.open()
@@ -133,7 +186,7 @@ export class SiteView {
 
   private watch(): void {
     const wc = this.webContents;
-    wc.on('input-event', (_event, input) => { if (USER_INPUT.has(input.type)) this.userActed = true; });
+    wc.ipc.on(SITE_LINK, (_event, url: unknown) => { if (isWebAddress(url)) this.aimAt(url); });
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       const id = shortcutOf({ code: input.code, ctrl: input.control || input.meta, shift: input.shift, alt: input.alt,
@@ -144,12 +197,12 @@ export class SiteView {
     });
 
     wc.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
-      if (!isMainFrame) return;
-      if (this.userActed) this.requested = url;
-      this.userActed = false;
-      if (!isSameDocument) this.started(url);
+      if (isMainFrame && !isSameDocument) this.started(url);
     });
-    wc.on('did-navigate', (_event, url) => this.arrived(url));
+    wc.on('did-navigate', (_event, url, code) => {
+      this.status = code >= 400 ? `${code} ${sentence(STATUS_CODES[code] ?? 'Error')}` : undefined;
+      this.arrived(url);
+    });
     wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (!isMainFrame) return;
       this.arrived(url);
@@ -158,52 +211,70 @@ export class SiteView {
     wc.on('dom-ready', () => this.checkLogin());
     wc.on('did-finish-load', () => { this.checkLogin(); this.report(); });
     wc.on('did-stop-loading', () => {
-      // a download or an empty answer leaves the page as it was
-      if (!wc.isLoading()) this.opening = null;
+      if (this.opening !== null && !wc.isLoading()) {
+        this.notArrived(this.opening, this.refused ?? 'The website answered without a page.');
+      }
       this.report();
     });
     wc.on('page-title-updated', () => this.report());
     wc.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
-      if (isMainFrame && code !== ABORTED) this.failed(url, description, REASONS[description]);
+      if (isMainFrame && code !== ABORTED) {
+        this.fail(url, `${REASONS[description] ?? 'The page could not be opened.'} (${description})`);
+      }
     });
     wc.on('render-process-gone', (_event, { reason }) => {
-      if (reason !== 'clean-exit') this.failed(this.shown, reason, 'The page stopped working.');
+      if (reason !== 'clean-exit') this.fail(this.opening ?? this.shown, `The page stopped working. (${reason})`);
     });
+    wc.on('destroyed', () => {
+      if (this.closed) return;
+      const url = this.shown;
+      this.close();
+      this.on.gone(url);
+    });
+    this.ses.on('will-download', this.onDownload);
+  }
+
+  private aimAt(url: string): void {
+    this.aim = pageOf(url);
+    this.login = null;
   }
 
   private started(url: string): void {
     this.check++;
     this.opening = url;
+    this.refused = undefined;
     this.error = undefined;
-    this.loginRedirect = false;
     this.report();
   }
 
   private arrived(url: string): void {
     this.check++;
+    // away from the page chosen: coming back there later is no longer the annotator's choice
+    this.chosen = pageOf(url) === this.aim;
+    if (!this.chosen) this.aim = '';
+    this.loginBefore = this.login;
+    this.login = null;
     this.shown = url;
     this.opening = null;
-    this.loginRedirect = false;
     this.report();
   }
 
-  private failed(url: string, code: string, reason = 'The page could not be opened.'): void {
-    this.check++;
-    this.shown = url;
+  /** The page before it is still there: showing it as if it were the answer would mislead. */
+  private notArrived(url: string, text: string): void {
     this.opening = null;
-    this.error = `${reason} (${code})`;
+    this.error = { url, text, pageBefore: this.shown !== '' };
     this.report();
   }
 
-  /** Looks for a login form when the website shows another page than the one asked for. */
+  /** Looks for a login form, and whether the annotator chose to go there or the website sent them. */
   private checkLogin(): void {
     const check = ++this.check;
-    if (this.error || !isWebAddress(this.shown) || !isWebAddress(this.requested)
-      || pageOf(this.shown) === pageOf(this.requested)) return;
+    if (this.error || !isWebAddress(this.shown)) return;
     this.webContents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: HAS_PASSWORD_FIELD }]).then((found) => {
       // another page may have come in the meantime
-      if (!found || check !== this.check) return;
-      this.loginRedirect = true;
+      if (check !== this.check) return;
+      // a wrong password leads from one login page to the next
+      this.login = !found ? null : this.chosen ? 'expected' : this.loginBefore ?? 'sent';
       this.report();
     }, () => {}); // the page went away while looking
   }
@@ -211,9 +282,12 @@ export class SiteView {
   private report(): void {
     if (this.closed) return;
     const wc = this.webContents;
-    this.on.state({ url: this.opening ?? this.shown, title: wc.getTitle(),
-      loading: this.opening !== null || wc.isLoadingMainFrame(), ...(this.error && { error: this.error }),
-      loginRedirect: this.loginRedirect, canGoBack: wc.navigationHistory.canGoBack(),
-      canGoForward: wc.navigationHistory.canGoForward() });
+    const history = wc.navigationHistory;
+    this.on.state({ url: this.error?.url ?? this.opening ?? this.shown, title: wc.getTitle(),
+      loading: this.opening !== null || wc.isLoadingMainFrame(), waiting: this.opening !== null,
+      ...(this.status && !this.error && this.opening === null && { status: this.status }),
+      ...(this.error && { error: this.error.text }), pageBefore: this.error?.pageBefore ?? false,
+      loginRedirect: this.login === 'sent' && this.opening === null && !this.error,
+      canGoBack: history.canGoBack(), canGoForward: history.canGoForward() });
   }
 }

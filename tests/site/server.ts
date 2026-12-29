@@ -97,6 +97,13 @@ export async function startSite(port = 0): Promise<TestSite> {
         </script>`));
       case '/orders.csv': return void res.writeHead(200, { 'content-type': 'text/csv',
         'content-disposition': 'attachment; filename="orders.csv"' }).end('id\n1\n');
+      case '/empty': return void res.writeHead(204).end();
+      case '/to-app': return void res.writeHead(302, { location: 'shopapp://open' }).end();
+      case '/links.html': return html('Links', `<a href="shopapp://open">Open in our app</a> <a href="/">Login</a>
+        <a href="/to-app">Open by redirect</a>
+        <button onclick="setTimeout(() => { location.href = '/'; }, 50)">Save</button>
+        <button onclick="window.close()">Close</button>
+        <button onclick="document.body.append(Object.assign(document.createElement('iframe'), { src: 'shopapp://frame' }))">Frame</button>`);
       case '/slow.html':
         await new Promise<void>((resolve) => { slow.push(resolve); });
         return html('Slow page', '');

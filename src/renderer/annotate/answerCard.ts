@@ -63,8 +63,11 @@ export function answerCard(session: Session, actions: AnswerCardActions) {
     const known = session.site.examples[screen];
     const here = page && !page.loading && !page.error ? pathOnSite(session.site, page.url) : null;
     const fits = here !== null && here !== known && matches(screen, here);
+    // the right page, but the example would be opened at the website's own address
+    const elsewhere = page && !page.waiting && !page.error && here === null && matches(screen, page.url);
     part.replaceChildren(
-      h('span', {}, known ? `Example: ${known}` : fits ? 'The open page is an example of this screen.'
+      h('span', {}, elsewhere ? `The open page is on ${new URL(page!.url).origin}, but this website's address is `
+        + `${session.site.baseUrl}, so it cannot be the example.` : known ? `Example: ${known}` : fits ? 'The open page is an example of this screen.'
         : 'No example page yet: go to such a page in the browser.'),
       ...(fits ? [button(known ? 'Use this page instead' : 'Use this page', () => actions.useAsExample(screen, here),
         { title: here })] : []));

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -136,5 +136,31 @@ describe('Store', () => {
 
   it('refuses a fingerprint that is not a file name', () => {
     expect(() => new Store(dir).saveGraph(g({ fingerprint: '../x' }))).toThrow(/fingerprint/);
+  });
+
+  // Windows: a virus scanner or a sync tool can hold a file for a moment
+  const held = (times: number, code: string) => {
+    let calls = 0;
+    const rename = (from: string, to: string): void => {
+      if (++calls <= times) throw Object.assign(new Error(`${code}: held`), { code });
+      renameSync(from, to);
+    };
+    return { rename, calls: () => calls };
+  };
+
+  it('tries again when a file is held for a moment', () => {
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      new Store(dir, held(2, code).rename).setAnnotator(code);
+      expect(load().annotator).toBe(code);
+    }
+  });
+
+  it('gives up when the file stays held, and at once on another error', () => {
+    const always = held(Infinity, 'EPERM');
+    expect(() => new Store(dir, always.rename).setAnnotator('Ann')).toThrow('EPERM');
+    expect(always.calls()).toBeGreaterThan(2);
+    const full = held(Infinity, 'ENOSPC');
+    expect(() => new Store(dir, full.rename).setAnnotator('Ann')).toThrow('ENOSPC');
+    expect(full.calls()).toBe(1);
   });
 });

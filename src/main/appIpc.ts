@@ -2,7 +2,7 @@
 import { app, dialog, type BrowserWindow, type OpenDialogOptions } from 'electron';
 import { isIgnored, type ImportFile } from '../core/importPlan';
 import type { Library } from '../core/library';
-import { CHANNELS, SAVE_NOW, type Preview } from '../shared/api';
+import { CHANNELS, SAVE_NOW, type Preview, type SaveFailure } from '../shared/api';
 import { readChosenFiles, readFolder } from './files';
 import { answerSync, handle } from './ipc';
 
@@ -48,13 +48,15 @@ export function registerAppIpc(win: BrowserWindow, library: Library): void {
   const savers: Record<string, ((...args: unknown[]) => unknown) | undefined> = {
     answerScreen: handlers.answerScreen, answerTransition: handlers.answerTransition };
   answerSync(win, SAVE_NOW, (calls) => {
-    for (const [method, ...args] of calls as [string, ...unknown[]][]) {
+    const failures: SaveFailure[] = [];
+    for (const [call, [method, ...args]] of (Array.isArray(calls) ? calls : []).entries()) {
       try {
         savers[method]?.(...args);
       } catch (e) {
-        // the window is closing: the other answers must still be saved
-        console.error('an answer could not be saved:', e);
+        // the other answers must still be saved
+        failures.push({ call, reason: e instanceof Error ? e.message : String(e) });
       }
     }
+    return failures;
   });
 }

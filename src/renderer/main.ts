@@ -20,6 +20,8 @@ async function home(): Promise<void> {
   const state = await window.api.getState();
   leave();
   leave = () => {};
+  // the website must not go on running, or playing sound, behind the list
+  await window.api.browser.useSite(null);
   damagedBanner(state.damaged);
   if (!state.annotator) return welcomePage(home);
   graphsPage(state, {

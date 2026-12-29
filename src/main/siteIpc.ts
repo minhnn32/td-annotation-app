@@ -20,6 +20,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
   const place = (): void => {
     if (!current) return;
     const { view, webContents } = current.site;
+    if (webContents.isDestroyed()) return;
     if (!bounds) {
       if (webContents.isFocused()) win.webContents.focus();
       view.setVisible(false);
@@ -44,6 +45,15 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
     drop();
     const site = new SiteView(siteId, {
       state: (state) => { if (!win.isDestroyed()) win.webContents.send(BROWSER_STATE, state); },
+      gone: (url) => {
+        // not inside the event of the page that is just going away
+        setImmediate(() => {
+          if (win.isDestroyed() || current?.site !== site) return;
+          drop();
+          use(siteId);
+          current!.site.fail(url, 'The website closed its page.');
+        });
+      },
       shortcut: (id) => {
         // "No" goes on with a choice in the app, so the keyboard goes there too
         if (id === 'source-no' || id === 'destination-no') win.webContents.focus();
@@ -61,7 +71,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
   };
 
   handle(win, BROWSER_CHANNELS, {
-    useSite: (siteId) => use(library.site(siteId).id),
+    useSite: (siteId) => (siteId === null ? drop() : use(library.site(siteId).id)),
     open: async (url) => {
       await resetting;
       await view().open(url as string);
@@ -69,6 +79,7 @@ export function registerSiteIpc(win: BrowserWindow, library: Library): void {
     back: () => view().back(),
     forward: () => view().forward(),
     reload: () => view().reload(),
+    showPageBefore: () => view().showPageBefore(),
     resetSite: async (siteId) => {
       const { id } = library.site(siteId);
       const open = current?.siteId === id;

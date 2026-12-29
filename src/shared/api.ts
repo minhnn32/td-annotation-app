@@ -26,14 +26,23 @@ export type SaveCall =
   | [method: 'answerScreen', fingerprint: string, screen: string, answer: ScreenAnswer]
   | [method: 'answerTransition', fingerprint: string, index: number, answer: TransitionAnswer];
 
+/** An answer that could not be saved: its place in the calls, and why. */
+export interface SaveFailure { call: number; reason: string }
+
 export interface Rect { x: number; y: number; width: number; height: number }
 export interface BrowserState {
   /** The page being opened, or the page shown; empty before the first one. */
   url: string;
   title: string;
   loading: boolean;
+  /** The page asked for has not arrived, so an earlier one is still shown. */
+  waiting: boolean;
+  /** Set when the website answers with an error, for example "404 Not found". */
+  status?: string;
   /** Why the page could not be opened. */
   error?: string;
+  /** With an error: the page before it is still there and can be shown with showPageBefore. */
+  pageBefore: boolean;
   /** The website answered with a login page instead of the page that was asked for. */
   loginRedirect: boolean;
   canGoBack: boolean;
@@ -55,13 +64,15 @@ interface AppMethods {
 }
 
 interface BrowserMethods {
-  /** Chooses the website whose saved session the browser column uses. */
-  useSite(siteId: string): Promise<void>;
+  /** Chooses the website whose saved session the browser column uses; null unloads the page. */
+  useSite(siteId: string | null): Promise<void>;
   /** Resolves when the page has loaded, failed, or was replaced by a later one; the outcome is in onState. */
   open(url: string): Promise<void>;
   back(): Promise<void>;
   forward(): Promise<void>;
   reload(): Promise<void>;
+  /** After a page that never arrived: shows the page that was open before. */
+  showPageBefore(): Promise<void>;
   /** Signs out of the website by deleting its cookies and stored data. */
   resetSite(siteId: string): Promise<void>;
   /** Where the website is drawn, in CSS pixels of the window; null hides it. */
@@ -69,8 +80,8 @@ interface BrowserMethods {
 }
 
 export interface Api extends AppMethods {
-  /** Saves before the window closes: returns only when everything is written. */
-  saveNow(calls: SaveCall[]): void;
+  /** Saves before the window closes: returns only when everything is written, with what could not be. */
+  saveNow(calls: SaveCall[]): SaveFailure[];
   browser: BrowserMethods & {
     /** Both return a function that ends the subscription. */
     onState(listener: (state: BrowserState) => void): () => void;
@@ -88,9 +99,11 @@ export const CHANNELS: Record<keyof AppMethods, string> = {
 };
 export const BROWSER_CHANNELS: Record<keyof BrowserMethods, string> = {
   useSite: 'browser:useSite', open: 'browser:open', back: 'browser:back', forward: 'browser:forward',
-  reload: 'browser:reload', resetSite: 'browser:resetSite', setBounds: 'browser:setBounds',
+  reload: 'browser:reload', showPageBefore: 'browser:showPageBefore', resetSite: 'browser:resetSite', setBounds: 'browser:setBounds',
 };
 export const SAVE_NOW = 'app:saveNow';
+/** Sent by the website's preload: the address of a link that was clicked. */
+export const SITE_LINK = 'site:link';
 /** Sent by the main process. */
 export const BROWSER_STATE = 'browser:state';
 export const BROWSER_SHORTCUT = 'browser:shortcut';

@@ -23,8 +23,10 @@ function parse(path: string, check: Check): unknown {
   }
 }
 
+type Rename = (from: string, to: string) => void;
+
 /** Replaces a file in one step, so that a crash leaves the old or the new content, never half of one. */
-function replace(path: string, fill: (tmp: string) => void): void {
+function replace(path: string, rename: Rename, fill: (tmp: string) => void): void {
   const tmp = `${path}.tmp`;
   fill(tmp);
   const fd = openSync(tmp, 'r+');
@@ -33,11 +35,33 @@ function replace(path: string, fill: (tmp: string) => void): void {
   } finally {
     closeSync(fd);
   }
-  renameSync(tmp, path);
+  rename(tmp, path);
+}
+
+const HELD = ['EPERM', 'EACCES', 'EBUSY'];
+const WAITS = [20, 40, 80, 160];
+
+/** On Windows a virus scanner or a sync tool can hold a file for a moment: waits for it, a third of a second at most. */
+function patient(rename: Rename): Rename {
+  return (from, to) => {
+    for (const wait of WAITS) {
+      try {
+        return rename(from, to);
+      } catch (e) {
+        if (!HELD.includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+      }
+    }
+    rename(from, to);
+  };
 }
 
 export class Store {
-  constructor(private readonly dir: string) {}
+  private readonly rename: Rename;
+
+  constructor(private readonly dir: string, rename: Rename = renameSync) {
+    this.rename = patient(rename);
+  }
 
   load(): { annotator: string; sites: Site[]; graphs: Graph[]; damaged: string[] } {
     const damaged: string[] = [];
@@ -92,9 +116,9 @@ export class Store {
     mkdirSync(dirname(path), { recursive: true });
     if (existsSync(path)) {
       // Only a good file becomes the backup; a damaged one is set aside, not overwritten.
-      if (parse(path, check) !== undefined) replace(`${path}.bak`, (tmp) => copyFileSync(path, tmp));
-      else renameSync(path, `${path}.damaged-${Date.now()}`);
+      if (parse(path, check) !== undefined) replace(`${path}.bak`, this.rename, (tmp) => copyFileSync(path, tmp));
+      else this.rename(path, `${path}.damaged-${Date.now()}`);
     }
-    replace(path, (tmp) => writeFileSync(tmp, JSON.stringify(data, null, 2)));
+    replace(path, this.rename, (tmp) => writeFileSync(tmp, JSON.stringify(data, null, 2)));
   }
 }

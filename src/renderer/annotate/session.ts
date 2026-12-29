@@ -28,6 +28,8 @@ export class Session {
   site: GraphView['site'];
   private readonly suggested: GraphView['suggestions'];
   private readonly waiting = new Map<string, Waiting>();
+  /** "Right unit?" of screens that stopped existing, in case that was a mistake. */
+  private readonly units = new Map<string, ScreenAnswer['granularity']>();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(view: GraphView, private readonly saver: Saver,
@@ -91,7 +93,9 @@ export class Session {
   }
 
   private changeScreen(screen: string, change: Partial<ScreenAnswer>): void {
-    const answer = { ...this.screen(screen), ...change };
+    const before = this.screen(screen);
+    if (before.granularity) this.units.set(screen, before.granularity);
+    const answer = { granularity: this.units.get(screen), ...before, ...change };
     if (!answer.exists) delete answer.exists;
     if (answer.exists !== 'yes' || !answer.granularity) delete answer.granularity;
     this.graph.screens[screen] = answer;
