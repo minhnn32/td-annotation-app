@@ -1,30 +1,36 @@
 // The results file one annotator exports, and what comes out of several of them.
 import { actionsAsked, screenToYnc, verdict } from './answers';
+import { answerColumns, type AnswerColumn } from './csv';
 import { pathOnSite } from './patterns';
 import { MAX_RESULTS_BYTES, readResults } from './resultsRead';
 import { scoreAnnotator, scorePair, type PairScores, type Scores } from './scores';
 import { stepsText } from './stepText';
 import type { Graph, GraphStatus, ScreenAnswer, Site, Step, TransitionAnswer } from './types';
+import { cleanAddress, cleanSelector } from './withoutSecrets';
 
 export { MAX_RESULTS_BYTES };
+export { toCsv, toScoresCsv } from './csv';
 
 /** A file chosen for combining; `error` says why its text could not be read. */
 export interface InputFile { fileName: string; text: string | null; error?: string }
 
 export interface ResultsGraph extends Pick<Graph, 'fingerprint' | 'name' | 'transitions' | 'status' | 'skipReason'
   | 'screens' | 'answers'> { site: Pick<Site, 'name' | 'baseUrl'> }
-export interface ResultsFile { format: 'td-results'; version: 1; annotator: string; exportedAt: string;
-  graphs: ResultsGraph[] }
+export interface ResultsFile { format: 'td-results'; version: 1; annotator: string;
+  /** A random number of the app that exported, which tells two people of one name apart. */
+  installation: string; exportedAt: string; graphs: ResultsGraph[] }
 
 /** Only what is named here leaves the computer: no example pages, starting states or anything of the website session. */
-export function exportResults(annotator: string, graphs: Graph[], sites: Site[], now: string): ResultsFile {
-  return { format: 'td-results', version: 1, annotator, exportedAt: now, graphs: graphs.map((g) => {
+export function exportResults(annotator: string, graphs: Graph[], sites: Site[], now: string,
+  installation: string): ResultsFile {
+  return { format: 'td-results', version: 1, annotator, installation, exportedAt: now, graphs: graphs.map((g) => {
     const site = sites.find((s) => s.id === g.siteId);
     if (!site) throw new Error(`the address of the website of "${g.name}" is missing from the saved data`);
     // the address of a page elsewhere, such as a login service, can carry what belongs to the session
     const onSite = (step: Step): Step => {
       const path = pathOnSite(site, step.url);
-      return { ...step, url: path === null ? '' : site.baseUrl.replace(/\/+$/, '') + path };
+      return { ...step, selector: cleanSelector(step.selector),
+        url: path === null ? '' : site.baseUrl.replace(/\/+$/, '') + cleanAddress(path) };
     };
     return { fingerprint: g.fingerprint, name: g.name, site: { name: site.name, baseUrl: site.baseUrl },
       transitions: g.transitions, status: g.status, skipReason: g.skipReason, screens: g.screens,
@@ -39,17 +45,19 @@ export function resultsFileName(annotator: string, day: Date): string {
   return `${who}-${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}.tdresults.json`;
 }
 
-const COLUMNS = ['graph', 'fingerprint', 'annotator', 'kind', 'item', 'origin', 'destination', 'exists', 'granularity',
-  'origin_exists', 'destination_exists', 'actions_correct', 'verdict', 'reasons', 'note', 'corrected_path', 'updated_at'] as const;
-export type AnswerRow = Record<typeof COLUMNS[number], string>;
+export type AnswerRow = Record<AnswerColumn, string>;
 
 export interface FileInfo { fileName: string; annotator: string; exportedAt: string;
   /** Graphs used, and graphs in the file. */
   graphs: number; total: number }
-export interface AnnotatorScores extends Scores { annotator: string; status: GraphStatus; skipReason: string }
+export interface AnnotatorScores extends Scores { annotator: string; status: GraphStatus; skipReason: string;
+  /** Files these answers come from, and the answers that were not the same in them. */
+  files: number; differed: number }
 export interface GraphScore { fingerprint: string; name: string; transitions: number; screens: number;
   annotators: AnnotatorScores[]; pairs: PairScores[] }
-export interface Combined { files: FileInfo[]; rows: AnswerRow[]; scores: GraphScore[]; problems: string[] }
+export interface Combined { files: FileInfo[]; rows: AnswerRow[]; scores: GraphScore[];
+  /** What can make the scores wrong; also among the problems. */
+  warnings: string[]; problems: string[] }
 
 type Loaded = ResultsFile & { fileName: string };
 type Copy = { from: Loaded; graph: ResultsGraph };
@@ -59,10 +67,23 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byAge = (a: Loaded, b: Loaded): number =>
   Date.parse(a.exportedAt) - Date.parse(b.exportedAt) || compare(a.fileName, b.fileName);
 
-const sameScreen = (a: ScreenAnswer, b: ScreenAnswer): boolean =>
-  a.exists === b.exists && a.granularity === b.granularity && a.note === b.note;
-const sameAnswer = (a: TransitionAnswer, b: TransitionAnswer): boolean =>
-  JSON.stringify([a.actions, a.reasons, a.note, a.correctedPath]) === JSON.stringify([b.actions, b.reasons, b.note, b.correctedPath]);
+/** Whether both say something and it is not the same: answering more later is not a difference. */
+const clash = (a: unknown, b: unknown): boolean => {
+  const said = (v: unknown) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length);
+  return said(a) && said(b) && JSON.stringify(a) !== JSON.stringify(b);
+};
+const differentScreens = (a: ScreenAnswer, b: ScreenAnswer): boolean =>
+  clash(a.exists, b.exists) || clash(a.granularity, b.granularity) || clash(a.note, b.note);
+const differentAnswers = (a: TransitionAnswer, b: TransitionAnswer): boolean =>
+  clash(a.actions, b.actions) || clash(a.reasons, b.reasons) || clash(a.note, b.note)
+  || clash(a.correctedPath, b.correctedPath);
+
+/** The newer answer about a screen, which does not erase with what it leaves out. */
+function newerScreen(before: ScreenAnswer, after: ScreenAnswer): ScreenAnswer {
+  if (!after.exists) return { ...before, note: after.note || before.note };
+  if (after.exists === 'yes' && !after.granularity && before.granularity) return { ...after, granularity: before.granularity };
+  return after;
+}
 
 /** One person's copies of a graph as one, oldest first: for each screen and transition the newer answer. */
 function merge(copies: Copy[]): { graph: ResultsGraph; differed: number } {
@@ -73,12 +94,12 @@ function merge(copies: Copy[]): { graph: ResultsGraph; differed: number } {
     // a screen answer has no time of its own, so the export's time stands for it
     for (const [screen, answer] of Object.entries(graph.screens)) {
       const before = screens.get(screen);
-      if (before && !sameScreen(before, answer)) differed.add(screen);
-      screens.set(screen, answer);
+      if (before && differentScreens(before, answer)) differed.add(screen);
+      screens.set(screen, before ? newerScreen(before, answer) : answer);
     }
     for (const [index, answer] of Object.entries(graph.answers)) {
       const before = answers.get(index);
-      if (before && !sameAnswer(before, answer)) differed.add(index);
+      if (before && differentAnswers(before, answer)) differed.add(index);
       if (!before || Date.parse(answer.updatedAt) >= Date.parse(before.updatedAt)) answers.set(index, answer);
     }
   }
@@ -88,7 +109,7 @@ function merge(copies: Copy[]): { graph: ResultsGraph; differed: number } {
 
 function answerRows(name: string, annotator: string, g: ResultsGraph): AnswerRow[] {
   const row = (given: Partial<AnswerRow>): AnswerRow => ({
-    ...Object.fromEntries(COLUMNS.map((c) => [c, ''])) as AnswerRow,
+    ...Object.fromEntries(answerColumns.map((c) => [c, ''])) as AnswerRow,
     graph: name, fingerprint: g.fingerprint, annotator, ...given });
   const screens = [...new Set(g.transitions.flatMap((t) => [t.origin, t.destination]))].map((screen) => {
     const a = g.screens[screen];
@@ -107,7 +128,39 @@ function answerRows(name: string, annotator: string, g: ResultsGraph): AnswerRow
   return [...screens, ...transitions];
 }
 
-const quoted = (list: string[]): string => list.map((x) => `"${x}"`).join(', ');
+/** "a", "b" and "c". */
+const named = (names: string[]): string => {
+  const quoted = names.map((n) => `"${n}"`);
+  return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}` : quoted[0];
+};
+
+const MIXED = 'If these are two people, their answers are now mixed and the scores are wrong: one of them must export '
+  + 'under another name.';
+
+/** Names that are probably one person, and one name that is probably two. */
+function warningsOf(loaded: Loaded[], scores: GraphScore[]): string[] {
+  const warnings: string[] = [];
+  const annotators = [...new Set(loaded.map((f) => f.annotator))].sort(compare);
+  for (const annotator of annotators) {
+    const computers = new Set(loaded.filter((f) => f.annotator === annotator).map((f) => f.installation)).size;
+    if (computers > 1) {
+      warnings.push(`"${annotator}" appears in files from ${computers === 2 ? 'two' : computers} computers. ${MIXED}`);
+    } else if (scores.some((g) => g.annotators.some((a) => a.annotator === annotator && a.differed > 0))) {
+      warnings.push(`"${annotator}" appears in files with different answers. ${MIXED}`);
+    }
+  }
+  const alike = new Map<string, string[]>();
+  for (const annotator of annotators) {
+    const key = annotator.normalize('NFKC').toLowerCase().replace(/\s/g, '');
+    alike.set(key, [...alike.get(key) ?? [], annotator]);
+  }
+  for (const names of alike.values()) {
+    if (names.length > 1) {
+      warnings.push(`${named(names)} look like the same person; they are scored as ${names.length === 2 ? 'two' : names.length}.`);
+    }
+  }
+  return warnings;
+}
 
 export function combine(files: InputFile[]): Combined {
   const problems: string[] = [];
@@ -142,9 +195,9 @@ export function combine(files: InputFile[]): Combined {
   const rows: AnswerRow[] = [];
   const scores: GraphScore[] = [];
   // the newest export names the graph
-  const named = [...byGraph.values()].map((copies) => ({ copies, name: copies.at(-1)!.graph.name }))
+  const inOrder = [...byGraph.values()].map((copies) => ({ copies, name: copies.at(-1)!.graph.name }))
     .sort((a, b) => compare(a.name, b.name) || compare(a.copies[0].graph.fingerprint, b.copies[0].graph.fingerprint));
-  for (const { copies, name } of named) {
+  for (const { copies, name } of inOrder) {
     const people = [...new Set(copies.map((c) => c.from.annotator))].sort(compare);
     const differences = (what: (c: Copy) => string): string[] =>
       [...new Set(copies.map(what))].map((value) =>
@@ -166,14 +219,14 @@ export function combine(files: InputFile[]): Combined {
           + `for each screen and transition the newer answer is used. ${differed} ${differed === 1 ? 'answer was' : 'answers were'} different.`);
       }
       rows.push(...answerRows(name, annotator, graph));
-      return { annotator, graph };
+      return { annotator, graph, files: mine.length, differed };
     });
     const { transitions, fingerprint } = copies[0].graph;
     scores.push({
       fingerprint, name, transitions: transitions.length,
       screens: new Set(transitions.flatMap((t) => [t.origin, t.destination])).size,
-      annotators: merged.map(({ annotator, graph }) =>
-        ({ annotator, status: graph.status, skipReason: graph.skipReason, ...scoreAnnotator(graph) })),
+      annotators: merged.map(({ annotator, graph, files: from, differed }) => ({ annotator, status: graph.status,
+        skipReason: graph.skipReason, files: from, differed, ...scoreAnnotator(graph) })),
       pairs: merged.flatMap((x, i) => merged.slice(i + 1).map((y) => scorePair(x.annotator, x.graph, y.annotator, y.graph))),
     });
   }
@@ -181,18 +234,8 @@ export function combine(files: InputFile[]): Combined {
   const shared = new Map<string, number>();
   for (const { name } of scores) shared.set(name, (shared.get(name) ?? 0) + 1);
   for (const [name, n] of shared) {
-    if (n > 1) problems.push(`${n} graphs with different transitions are all called ${quoted([name])}. Each is scored separately.`);
+    if (n > 1) problems.push(`${n} graphs with different transitions are all called "${name}". Each is scored separately.`);
   }
-  return { files: info, rows, scores, problems };
+  const warnings = warningsOf(loaded, scores);
+  return { files: info, rows, scores, warnings, problems: [...warnings, ...problems] };
 }
-
-/** A spreadsheet runs a cell starting with one of these as a formula. */
-const cell = (value: string): string => {
-  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-};
-
-/** With a byte order mark, without which Excel does not read Japanese. */
-export const toCsv = (rows: AnswerRow[]): string =>
-  '\uFEFF' + [[...COLUMNS], ...rows.map((r) => COLUMNS.map((c) => r[c]))]
-    .map((line) => `${line.map(cell).join(',')}\r\n`).join('');

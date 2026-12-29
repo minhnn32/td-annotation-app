@@ -6,7 +6,8 @@ import type { Graph, Site } from './types';
 type Check = (data: unknown) => boolean;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isSettings: Check = (v) => isObject(v) && typeof v.annotator === 'string';
+const isSettings: Check = (v) => isObject(v) && typeof v.annotator === 'string'
+  && (v.installationId === undefined || typeof v.installationId === 'string');
 const isSites: Check = (v) => Array.isArray(v) && v.every((s) => isObject(s) && typeof s.id === 'string'
   && typeof s.name === 'string' && typeof s.baseUrl === 'string' && isObject(s.examples) && Array.isArray(s.startStates));
 const isGraph: Check = (v) => isObject(v) && typeof v.fingerprint === 'string' && typeof v.name === 'string'
@@ -63,7 +64,7 @@ export class Store {
     this.rename = patient(rename);
   }
 
-  load(): { annotator: string; sites: Site[]; graphs: Graph[]; damaged: string[] } {
+  load(): { annotator: string; installationId: string; sites: Site[]; graphs: Graph[]; damaged: string[] } {
     const damaged: string[] = [];
     const read = <T>(name: string, check: Check): T | undefined => {
       const path = join(this.dir, name);
@@ -85,16 +86,18 @@ export class Store {
       .filter((g) => g !== undefined)
       .sort((a, b) => a.importedAt.localeCompare(b.importedAt));
 
+    const settings = read<{ annotator: string; installationId?: string }>('settings.json', isSettings);
     return {
-      annotator: read<{ annotator: string }>('settings.json', isSettings)?.annotator ?? '',
+      annotator: settings?.annotator ?? '',
+      installationId: settings?.installationId ?? '',
       sites: read<Site[]>('sites.json', isSites) ?? [],
       graphs,
       damaged,
     };
   }
 
-  setAnnotator(name: string): void {
-    this.write('settings.json', { annotator: name }, isSettings);
+  setAnnotator(name: string, installationId: string): void {
+    this.write('settings.json', { annotator: name, installationId }, isSettings);
   }
 
   saveSite(s: Site): void {

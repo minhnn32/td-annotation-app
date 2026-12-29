@@ -22,11 +22,18 @@ describe('scores', () => {
     expect(s.screens).toMatchObject({ precision: { yes: 0, total: 0 }, unanswered: 2 });
   });
 
+  it('count a screen without an answer to "Right unit?" as unanswered, not as wrong', () => {
+    const s = scoreAnnotator(graph({ screens: screens({ '/a': 'yes', '/b': 'yes' }) }));
+    expect(s.screens).toEqual({ precision: { yes: 0, total: 0 }, cannotAccess: 0, unanswered: 2, noUnit: 2 });
+    // the transition does not ask about the unit
+    expect(s.transitions.origin).toEqual({ yes: 1, total: 1 });
+  });
+
   it('leave can\'t check out of precision and count it', () => {
     const s = scoreAnnotator(graph({ screens: screens({ '/a': 'cannot_access', '/b': 'yes' }) }));
     expect(s.transitions).toMatchObject({ precision: { yes: 0, total: 0 }, cannotVerify: 1,
       origin: { yes: 0, total: 0 }, destination: { yes: 1, total: 1 } });
-    expect(s.screens.cannotAccess).toBe(1);
+    expect(s.screens).toMatchObject({ cannotAccess: 1, precision: { yes: 0, total: 0 } });
   });
 
   it('count a redirect as not existing', () => {

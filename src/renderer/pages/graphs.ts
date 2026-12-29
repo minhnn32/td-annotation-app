@@ -22,7 +22,9 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
   let state = initial;
   const selected = new Set<string>();
   const list = h('div', { className: 'graph-list' });
-  const summary = h('p', { className: 'muted' });
+  const nameText = h('span');
+  const counts = h('span');
+  const summary = h('p', { className: 'muted summary' }, nameText, button('Change name', () => nameDialog()), counts);
   const selectionBar = h('div', { className: 'selection-bar' });
 
   const saved = h('p', { className: 'saved', role: 'status' });
@@ -69,6 +71,31 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
       await reload();
     }
   });
+
+  const nameDialog = (): void => {
+    const input = h('input', { id: 'name', required: true, maxLength: 100, autocomplete: 'off', value: state.annotator });
+    const dialog = h('dialog', { onclose: () => dialog.remove() },
+      h('form', {
+        onsubmit: (event: Event) => {
+          event.preventDefault();
+          if (!input.value.trim()) return input.focus();
+          dialog.close();
+          void attempt(async () => {
+            await window.api.setAnnotator(input.value);
+            await reload();
+          });
+        },
+      },
+        h('h2', {}, 'Change name'),
+        h('label', { htmlFor: 'name' }, 'Your name'),
+        input,
+        h('p', { className: 'muted' }, 'Results files you export from now on carry this name.'),
+        h('div', { className: 'buttons' },
+          button('Cancel', () => dialog.close()),
+          h('button', { type: 'submit', className: 'primary' }, 'Save'))));
+    document.body.append(dialog);
+    dialog.showModal();
+  };
 
   const skipDialog = (): void => {
     const reason = h('input', { id: 'reason', maxLength: 200, autocomplete: 'off' });
@@ -169,7 +196,8 @@ export function graphsPage(initial: AppState, actions: GraphsActions): void {
   const render = (): void => {
     const mine = state.graphs.filter((g) => !g.hidden);
     const todo = mine.filter((g) => g.status === 'todo' || g.status === 'in_progress').length;
-    summary.textContent = `${state.annotator} · ${plural(mine.length, 'graph')} · ${todo} to do`;
+    nameText.textContent = state.annotator;
+    counts.textContent = `· ${plural(mine.length, 'graph')} · ${todo} to do`;
     const all = mine.filter((g) => g.status !== 'skipped').length;
     exportAll.disabled = !all;
     exportAll.title = `Save one file with your answers for ${plural(all, 'graph')}: all except removed and skipped ones`;

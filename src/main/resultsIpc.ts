@@ -2,7 +2,8 @@
 import { app, type BrowserWindow } from 'electron';
 import { basename, join } from 'node:path';
 import type { Library } from '../core/library';
-import { combine, exportResults, MAX_RESULTS_BYTES, resultsFileName, toCsv, type InputFile } from '../core/results';
+import { combine, exportResults, MAX_RESULTS_BYTES, resultsFileName, toCsv, toScoresCsv, type Combined,
+  type InputFile } from '../core/results';
 import { RESULTS_CHANNELS, type CombineView } from '../shared/api';
 import { chooseOpen, chooseSave } from './dialogs';
 import { readResultsFile, writeOut } from './files';
@@ -27,11 +28,21 @@ export function registerResultsIpc(win: BrowserWindow, library: Library): void {
     return shown;
   };
 
+  const saveCsv = async (title: string, name: string, text: (combined: Combined) => string): Promise<string | null> => {
+    const combined = combine(chosen);
+    if (!combined.rows.length) throw new Error('there are no answers to save');
+    const path = await chooseSave(win, { title, defaultPath: inDocuments(name),
+      filters: [{ name: 'CSV (.csv)', extensions: ['csv'] }] });
+    if (!path) return null;
+    await writeOut(path, text(combined));
+    return path;
+  };
+
   handle(win, RESULTS_CHANNELS, {
     export: async (fingerprints) => {
-      const { annotator, graphs, sites } = library.toExport(fingerprints);
+      const { annotator, installation, graphs, sites } = library.toExport(fingerprints);
       const now = new Date();
-      const text = JSON.stringify(exportResults(annotator, graphs, sites, now.toISOString()));
+      const text = JSON.stringify(exportResults(annotator, graphs, sites, now.toISOString(), installation));
       if (Buffer.byteLength(text) > MAX_RESULTS_BYTES) {
         throw new Error('these graphs make a file larger than 50 MB: export fewer graphs at a time');
       }
@@ -61,14 +72,7 @@ export function registerResultsIpc(win: BrowserWindow, library: Library): void {
       chosen = [];
       return view();
     },
-    saveCsv: async () => {
-      const { rows } = combine(chosen);
-      if (!rows.length) throw new Error('there are no answers to save');
-      const path = await chooseSave(win, { title: 'Save CSV', defaultPath: inDocuments('combined-results.csv'),
-        filters: [{ name: 'CSV (.csv)', extensions: ['csv'] }] });
-      if (!path) return null;
-      await writeOut(path, toCsv(rows));
-      return path;
-    },
+    saveAnswers: () => saveCsv('Save answers', 'combined-answers.csv', ({ rows }) => toCsv(rows)),
+    saveScores: () => saveCsv('Save scores', 'combined-scores.csv', ({ scores }) => toScoresCsv(scores)),
   });
 }

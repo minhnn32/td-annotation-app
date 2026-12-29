@@ -16,15 +16,20 @@ const table = (label: string, head: HTMLTableCellElement[], rows: HTMLTableCellE
     h('thead', {}, h('tr', {}, ...head)),
     h('tbody', {}, ...rows.map((cells) => h('tr', {}, ...cells))));
 
+const fromFiles = (a: AnnotatorScores): string | false => a.files > 1
+  && `from ${a.files} files, ${a.differed} ${a.differed === 1 ? 'answer' : 'answers'} different`;
+
 const person = (a: AnnotatorScores): HTMLTableCellElement[] => {
   const { screens: s, transitions: t } = a;
   return [
-    td(a.annotator, STATUS[a.status] + (a.skipReason ? `: ${a.skipReason}` : '')),
+    h('td', {}, a.annotator, h('small', {}, STATUS[a.status] + (a.skipReason ? `: ${a.skipReason}` : '')),
+      fromFiles(a) && h('small', { className: 'problem' }, fromFiles(a) as string)),
     td(percent(t.precision)),
     td(percent(t.origin)),
     td(percent(t.destination)),
     td(percent(t.actions)),
-    td(percent(s.precision), s.noUnit ? `${s.noUnit} without “Right unit?”, counted as not correct` : ''),
+    td(percent(s.precision),
+      s.noUnit ? `${plural(s.noUnit, 'screen')} ${s.noUnit === 1 ? 'has' : 'have'} no answer to Right unit?` : ''),
     td(plural(t.cannotVerify, 'transition'), plural(s.cannotAccess, 'screen')),
     td(plural(t.unanswered, 'transition'), plural(s.unanswered, 'screen')),
   ];
@@ -60,15 +65,21 @@ export function combinePage(initial: CombineView, home: () => void): void {
   const body = h('div', { className: 'combine', tabIndex: 0, 'aria-label': 'Combined results' });
   const problemCount = h('p', { className: 'problem' });
   const saved = h('p', { className: 'saved', role: 'status' });
-  const save = button('Save CSV', () => void attempt(async () => {
-    saved.textContent = '';
-    const path = await window.api.results.saveCsv();
-    if (path) saved.textContent = `Saved to ${path}`;
-  }), { className: 'primary', title: 'Every answer of every person, one line each' });
+  const saveButton = (text: string, run: () => Promise<string | null>, title: string, className = '') =>
+    button(text, () => void attempt(async () => {
+      saved.textContent = '';
+      const path = await run();
+      if (path) saved.textContent = `Saved to ${path}`;
+    }), { className, title });
+  const saves = [
+    saveButton('Save scores', () => window.api.results.saveScores(), 'Every number on this page, one line each'),
+    saveButton('Save answers', () => window.api.results.saveAnswers(), 'Every answer of every person, one line each',
+      'primary'),
+  ];
 
-  const render = ({ files, scores, problems }: CombineView): void => {
+  const render = ({ files, scores, warnings, problems }: CombineView): void => {
     saved.textContent = '';
-    save.disabled = !scores.length;
+    for (const save of saves) save.disabled = !scores.length;
     problemCount.textContent = problems.length ? `${plural(problems.length, 'problem')}: see the end of the page` : '';
     body.replaceChildren(...[
       !files.length && !problems.length && h('p', { className: 'empty' },
@@ -77,6 +88,8 @@ export function combinePage(initial: CombineView, home: () => void): void {
       files.length > 0 && h('section', {}, table('Files', [th('File'), th('Annotator'), th('Exported'), th('Graphs')],
         files.map((f) => [td(f.fileName), td(f.annotator), td(new Date(f.exportedAt).toLocaleString()),
           td(f.graphs === f.total ? String(f.total) : `${f.graphs} of ${f.total} used`)]), 'files')),
+      warnings.length > 0 && h('section', { className: 'warnings', 'aria-label': 'Warnings' },
+        ...warnings.map((w) => h('p', {}, w))),
       scores.length > 0 && h('p', { className: 'muted' },
         'Each percentage shows how many items it is based on; “n/a” means there is nothing to compute it from. '
         + 'Kappa is agreement with luck taken out: 1 is full agreement, 0 is what guessing would give, below 0 is worse. '
@@ -105,6 +118,6 @@ export function combinePage(initial: CombineView, home: () => void): void {
         button('Add results files', () => update(() => window.api.results.add()), { className: 'primary' }),
         button('Start over', () => update(() => window.api.results.clear()), { title: 'Take all files off this page' }))),
     body,
-    h('div', { className: 'combine-foot' }, saved, problemCount, save));
+    h('div', { className: 'combine-foot' }, saved, problemCount, ...saves));
   render(initial);
 }

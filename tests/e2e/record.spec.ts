@@ -649,3 +649,12 @@ test('a control without a name is not asked about because of the text of the pag
   await expect(bar(page).getByRole('listitem')).toHaveCount(3);
   await quit(app);
 });
+
+test('a risky title longer than a name may be is asked about, not cancelled unasked', async ({ site }) => {
+  const { app, web } = await recordOn(site, `<div onclick="" aria-label="Delete the order ${'and all that belongs to it '.repeat(10)}">
+    <button id="risky"><svg width="30" height="30"></svg></button></div>
+    <script>document.getElementById('risky').addEventListener('click', () => { document.title += ' clicked'; });</script>`, 'yes');
+  await web.locator('#risky').click();
+  await expect(web).toHaveTitle('Test page clicked');
+  await quit(app);
+});

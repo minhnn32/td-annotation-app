@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { combine, exportResults, MAX_RESULTS_BYTES, resultsFileName, toCsv, type ResultsFile } from '../../src/core/results';
+import { combine, exportResults, MAX_RESULTS_BYTES, resultsFileName, toCsv, toScoresCsv, type ResultsFile }
+  from '../../src/core/results';
 import { fingerprint } from '../../src/core/validate';
 import type { Graph, Step } from '../../src/core/types';
 import { AKI, AKI_SCORES, BEN, BEN_SCORES, FINGERPRINT, PAIR, TRANSITIONS } from './example';
-import { graph, site, transition } from './make';
+import { actions, graph, screens, site, transition } from './make';
 
 const T1 = '2026-12-02T10:00:00.000Z';
 const T2 = '2026-12-03T10:00:00.000Z';
-const file = (annotator: string, graphs: Graph[], now = T1): ResultsFile => exportResults(annotator, graphs, [site()], now);
+const file = (annotator: string, graphs: Graph[], now = T1, installation = `id-of-${annotator}`): ResultsFile =>
+  exportResults(annotator, graphs, [site()], now, installation);
 const input = (fileName: string, data: unknown) => ({ fileName, text: JSON.stringify(data) });
 const two = () => [input('aki.json', file('Aki', [AKI])), input('ben.json', file('Ben', [BEN], T2))];
 const step = (url: string): Step =>
@@ -19,17 +21,43 @@ describe('export', () => {
   it('holds what was answered and nothing of the website session', () => {
     const private_ = site({ examples: { '/item/{id}': '/item/7' },
       startStates: [{ name: 'logged in', startUrl: '/', steps: [step('http://shop.test/login')] }] });
-    const out = exportResults('Aki', [{ ...AKI, hidden: true, importedAt: 'then' }], [private_], T1);
-    expect(out).toEqual({ format: 'td-results', version: 1, annotator: 'Aki', exportedAt: T1, graphs: [{
+    const out = exportResults('Aki', [{ ...AKI, hidden: true, importedAt: 'then' }], [private_], T1, 'id-1');
+    expect(out).toEqual({ format: 'td-results', version: 1, annotator: 'Aki', installation: 'id-1', exportedAt: T1, graphs: [{
       fingerprint: FINGERPRINT, name: 'shop', site: { name: 'shop', baseUrl: 'http://shop.test' }, transitions: TRANSITIONS,
       status: 'done', skipReason: '', screens: AKI.screens, answers: AKI.answers }] });
   });
 
   it('keeps the page of a step only when it is a page of the website', () => {
     const url = (from: string) => file('Aki', [corrected(from)]).graphs[0].answers[1].correctedPath[0].url;
-    expect(url('http://shop.test/cart?x=1#/a')).toBe('http://shop.test/cart?x=1#/a');
+    expect(url('http://shop.test/cart?x=1#/a')).toBe('http://shop.test/cart?x=#/a');
     expect(url('http://me:secret@shop.test/cart')).toBe('http://shop.test/cart');
     expect(url('https://login.other.test/?token=abc')).toBe('');
+  });
+
+  it.each([
+    ['/p?PHPSESSID=abc123&sort=up', '/p?PHPSESSID=&sort='],
+    ['/p;jsessionid=abc123/q;v=2?abc123', '/p/q'],
+    ['/#access_token=abc123&type=bearer', '/'],
+    ['/#section-abc123', '/'],
+    ['/#/cart?token=abc123', '/#/cart?token='],
+    ['/#!/cart;sid=abc123?a=abc123', '/#!/cart?a='],
+    ['/#/access_token=abc123&state=abc123', '/#/access_token=&state='],
+    ['/a?next=%2Fb%3Fsid%3Dabc123#/x', '/a?next=#/x'],
+  ])('keeps nothing of a session in the address %s', (given, kept) => {
+    const step_ = file('Aki', [corrected(`http://shop.test${given}`)]).graphs[0].answers[1].correctedPath[0];
+    expect(step_.url).toBe(`http://shop.test${kept}`);
+  });
+
+  it('keeps nothing of a session in the addresses inside selectors', () => {
+    const from = corrected('http://shop.test/');
+    const selector = (given: string) => {
+      from.answers[1].correctedPath = [{ ...step('http://shop.test/'), selector: given }];
+      return file('Aki', [from]).graphs[0].answers[1].correctedPath[0].selector;
+    };
+    expect(selector('nav > a[href="/p;jsessionid=abc?sid=abc&q=\\"x"] > b')).toBe('nav > a[href="/p?sid=&q="] > b');
+    expect(selector('a[href="https://me:abc@other.test/cb#access_token=abc"]')).toBe('a[href="https://other.test/cb"]');
+    expect(selector('#go >>> a[href="item?id=7"]')).toBe('#go >>> a[href="item?id="]');
+    expect(selector('a[name="q=1;2"]')).toBe('a[name="q=1;2"]');
   });
 
   it('suggests a file name Windows accepts', () => {
@@ -48,8 +76,8 @@ describe('combine', () => {
       { fileName: 'aki.json', annotator: 'Aki', exportedAt: T1, graphs: 1, total: 1 },
       { fileName: 'ben.json', annotator: 'Ben', exportedAt: T2, graphs: 1, total: 1 }]);
     expect(scores).toEqual([{ fingerprint: FINGERPRINT, name: 'shop', transitions: 9, screens: 5,
-      annotators: [{ annotator: 'Aki', status: 'done', skipReason: '', ...AKI_SCORES },
-        { annotator: 'Ben', status: 'in_progress', skipReason: '', ...BEN_SCORES }],
+      annotators: [{ annotator: 'Aki', status: 'done', skipReason: '', files: 1, differed: 0, ...AKI_SCORES },
+        { annotator: 'Ben', status: 'in_progress', skipReason: '', files: 1, differed: 0, ...BEN_SCORES }],
       pairs: [PAIR] }]);
     // 5 screens and 9 transitions for each
     expect(rows).toHaveLength(28);
@@ -91,7 +119,7 @@ describe('combine', () => {
   });
 
   it('says when a graph was checked against different addresses', () => {
-    const elsewhere = exportResults('Ben', [BEN], [site({ baseUrl: 'http://10.0.0.1' })], T2);
+    const elsewhere = exportResults('Ben', [BEN], [site({ baseUrl: 'http://10.0.0.1' })], T2, 'id-of-Ben');
     expect(combine([input('a', file('Aki', [AKI])), input('b', elsewhere)]).problems)
       .toEqual(['"shop" was checked against different website addresses: http://shop.test (Aki), http://10.0.0.1 (Ben).']);
   });
@@ -111,7 +139,8 @@ describe('combine', () => {
       expect(item('/a').exists).toBe('yes');                  // only in the earlier export
       expect(scores[0].annotators).toHaveLength(1);
       expect(scores[0].annotators[0].status).toBe('in_progress');
-      expect(problems).toEqual(['Aki has "shop" in 2 files (old.json, new.json): for each screen and transition the newer '
+      expect(problems).toEqual(['"Aki" appears in files with different answers. If these are two people, their answers are '
+        + 'now mixed and the scores are wrong: one of them must export under another name.', 'Aki has "shop" in 2 files (old.json, new.json): for each screen and transition the newer '
         + 'answer is used. 3 answers were different.']);
     }
   });
@@ -171,8 +200,106 @@ describe('combine', () => {
   });
 });
 
+describe('warnings', () => {
+  const answered = (actions: 'yes' | 'no'): Graph => ({ ...AKI, answers: { 0: { ...AKI.answers[0], actions } } });
+  const mixed = 'If these are two people, their answers are now mixed and the scores are wrong: one of them must export '
+    + 'under another name.';
+
+  it('are given when one name comes from two computers, and nothing is split', () => {
+    const { warnings, problems, scores } = combine([input('a', file('Sato', [AKI], T1, 'pc-1')),
+      input('b', file('Sato', [answered('no')], T2, 'pc-2'))]);
+    expect(warnings).toEqual([`"Sato" appears in files from two computers. ${mixed}`]);
+    expect(problems).toContain(warnings[0]);
+    expect(scores[0].annotators).toEqual([expect.objectContaining({ annotator: 'Sato', files: 2, differed: 1 })]);
+  });
+
+  it('are given for two computers also when the answers agree', () => {
+    const { warnings } = combine([input('a', file('Sato', [AKI], T1, 'pc-1')), input('b', file('Sato', [BEN], T2, 'pc-2'))]);
+    expect(warnings).toEqual([`"Sato" appears in files from two computers. ${mixed}`]);
+  });
+
+  it('are given when answers differ between files of one computer', () => {
+    const { warnings } = combine([input('a', file('Sato', [AKI])), input('b', file('Sato', [answered('no')], T2))]);
+    expect(warnings).toEqual([`"Sato" appears in files with different answers. ${mixed}`]);
+  });
+
+  it('are not given when a later export of one computer only adds answers', () => {
+    const early = { ...AKI, screens: {}, answers: {} };
+    const { warnings, scores } = combine([input('a', file('Sato', [early])), input('b', file('Sato', [AKI], T2))]);
+    expect(warnings).toEqual([]);
+    expect(scores[0].annotators[0]).toMatchObject({ files: 2, differed: 0 });
+  });
+
+  it('are given for names that look like the same person, who are scored apart', () => {
+    for (const [a, b] of [['Aki', 'aki'], ['山田 太郎', '山田\u3000太郎'], ['Aki', 'Ａｋｉ']]) {
+      const { warnings, scores } = combine([input('a', file(a, [AKI])), input('b', file(b, [BEN], T2))]);
+      const shown = [a, b].sort().map((n) => `"${n}"`).join(' and ');
+      expect(warnings).toEqual([`${shown} look like the same person; they are scored as two.`]);
+      expect(scores[0].annotators).toHaveLength(2);
+    }
+  });
+
+  it('a file must say which installation made it', () => {
+    const { problems } = combine([input('a', { ...file('Aki', [AKI]), installation: undefined })]);
+    expect(problems).toEqual(['a: it does not say which installation made it.']);
+  });
+});
+
+describe('a later entry that says less', () => {
+  const later = (screens: Graph['screens']) => combine([input('a', file('Aki', [AKI])),
+    input('b', file('Aki', [{ ...AKI, screens, answers: {} }], T2))]).rows;
+  const screen = (rows: ReturnType<typeof later>, item: string) => rows.find((r) => r.item === item)!;
+
+  it('does not erase an earlier answer about a screen', () => {
+    const rows = later({ '/a': { note: 'slow today' }, '/c': { exists: 'yes', note: '' }, '/d': { note: '' } });
+    expect(screen(rows, '/a')).toMatchObject({ exists: 'yes', granularity: 'correct', note: 'slow today' });
+    expect(screen(rows, '/c')).toMatchObject({ exists: 'yes', granularity: 'too_narrow' });
+    expect(screen(rows, '/d')).toMatchObject({ exists: 'error_page' });
+  });
+});
+
+describe('scores CSV', () => {
+  const lines = () => toScoresCsv(combine(two()).scores).replace('\uFEFF', '').trimEnd().split('\r\n');
+
+  it('has one row for every number of each person and pair', () => {
+    const [header, ...rows] = lines();
+    expect(header).toBe('graph,fingerprint,row,annotator,annotator_2,status,measure,value,numerator,denominator');
+    const line = (kind: string, who: string, second: string, status: string, rest: string) =>
+      `shop,${FINGERPRINT},${kind},${who},${second},${status},${rest}`;
+    const aki = (rest: string) => line('score', 'Aki', '', 'done', rest);
+    expect(rows.filter((r) => r.includes(',score,Aki,'))).toEqual([
+      aki('transition_precision,0.3333,2,6'), aki('origin_exists,0.8750,7,8'), aki('destination_exists,0.7143,5,7'),
+      aki('actions_correct,0.6667,2,3'), aki('screen_precision,0.5000,2,4'), aki('cannot_verify_transitions,2.0000,,'),
+      aki('cannot_access_screens,1.0000,,'), aki('unanswered_transitions,1.0000,,'), aki('unanswered_screens,0.0000,,'),
+      aki('screens_without_right_unit,0.0000,,'), aki('transitions,9.0000,,'), aki('screens,5.0000,,'),
+      aki('files,1.0000,,'), aki('answers_different,0.0000,,')]);
+    const pair = (rest: string) => line('agreement', 'Aki', 'Ben', '', rest);
+    expect(rows.filter((r) => r.includes(',agreement,'))).toEqual([pair('transition_agreement,0.6000,3,5'),
+      pair('transition_kappa,0.3750,,'), pair('exists_agreement,0.7500,3,4'), pair('exists_kappa,0.0000,,')]);
+    expect(rows).toHaveLength(2 * 14 + 4);
+  });
+
+  it('leaves n/a empty, keeps a negative number a number and cannot start a formula', () => {
+    const t = [transition('/a', '/b'), transition('/b', '/a')];
+    const g = (name: string, a: 'yes' | 'no', b: 'yes' | 'no') => graph({ name, fingerprint: fingerprint(t), transitions: t,
+      screens: screens({ '/a': 'yes', '/b': 'yes' }), answers: { 0: actions(a), 1: actions(b) } });
+    const at = (x: Graph) => ({ ...x, answers: Object.fromEntries(Object.entries(x.answers).map(
+      ([i, v]) => [i, { ...v, updatedAt: T1 }])) });
+    const csv = toScoresCsv(combine([input('a', file('=Aki', [at(g('@shop', 'yes', 'no'))])),
+      input('b', file('Ben', [at(g('@shop', 'no', 'yes'))]))]).scores);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv).toContain(`'@shop,${fingerprint(t)},agreement,'=Aki,Ben,,transition_kappa,-1.0000,,\r\n`);
+    expect(csv).toContain(',screen_precision,,0,0\r\n');
+    expect(csv).toContain(',exists_kappa,,,\r\n');
+  });
+});
+
 describe('CSV', () => {
   it('has the agreed columns, opens in Excel and cannot start a formula', () => {
+    for (const start of ['\n=1', '＝1', '＋1', '－1', '＠x']) {
+      const row = { ...combine(two()).rows[0], note: start };
+      expect(toCsv([row])).toContain(`'${start}`);
+    }
     const risky = { ...corrected('http://shop.test/'), name: '=1+1' };
     risky.answers = { ...risky.answers, 0: { ...risky.answers[0], note: '- gone' }, 8: { ...risky.answers[8], note: '@x' } };
     risky.screens = { ...risky.screens, '/a': { ...risky.screens['/a'], note: '+1' } };

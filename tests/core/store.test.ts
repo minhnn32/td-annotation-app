@@ -17,12 +17,12 @@ const g = (over = {}) => graph({ fingerprint: 'aa', ...over });
 
 describe('Store', () => {
   it('starts empty, also when the folder does not exist yet', () => {
-    expect(new Store(join(dir, 'new')).load()).toEqual({ annotator: '', sites: [], graphs: [], damaged: [] });
+    expect(new Store(join(dir, 'new')).load()).toEqual({ annotator: '', installationId: '', sites: [], graphs: [], damaged: [] });
   });
 
   it('keeps the annotator, sites and one file per graph', () => {
     const store = new Store(join(dir, 'new'));
-    store.setAnnotator('Ann');
+    store.setAnnotator('Ann', 'id');
     store.saveSite(site());
     store.saveSite(site({ id: 's2', name: 'other' }));
     store.saveSite(site({ baseUrl: 'http://moved' }));
@@ -100,7 +100,7 @@ describe('Store', () => {
 
   it('loads the rest when files are damaged', () => {
     const store = new Store(dir);
-    store.setAnnotator('Ann');
+    store.setAnnotator('Ann', 'id');
     store.saveGraph(g());
     write('graphs/bad.json', 'nonsense');
     write('graphs/shape.json', '{"fingerprint":"shape"}');
@@ -150,17 +150,17 @@ describe('Store', () => {
 
   it('tries again when a file is held for a moment', () => {
     for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
-      new Store(dir, held(2, code).rename).setAnnotator(code);
+      new Store(dir, held(2, code).rename).setAnnotator(code, 'id');
       expect(load().annotator).toBe(code);
     }
   });
 
   it('gives up when the file stays held, and at once on another error', () => {
     const always = held(Infinity, 'EPERM');
-    expect(() => new Store(dir, always.rename).setAnnotator('Ann')).toThrow('EPERM');
+    expect(() => new Store(dir, always.rename).setAnnotator('Ann', 'id')).toThrow('EPERM');
     expect(always.calls()).toBeGreaterThan(2);
     const full = held(Infinity, 'ENOSPC');
-    expect(() => new Store(dir, full.rename).setAnnotator('Ann')).toThrow('ENOSPC');
+    expect(() => new Store(dir, full.rename).setAnnotator('Ann', 'id')).toThrow('ENOSPC');
     expect(full.calls()).toBe(1);
   });
 });

@@ -46,7 +46,8 @@ export const AKI_SCORES = {
     origin: r(7, 8), destination: r(5, 7), actions: r(2, 3) },
 };
 export const BEN_SCORES = {
-  screens: { precision: r(3, 4), cannotAccess: 0, unanswered: 1, noUnit: 1 },
+  // /c has no answer to "Right unit?", so it is unanswered like /e, not incorrect
+  screens: { precision: r(3, 3), cannotAccess: 0, unanswered: 2, noUnit: 1 },
   transitions: { precision: r(4, 5), correct: 4, wrong: 1, cannotVerify: 1, unanswered: 3,
     origin: r(8, 8), destination: r(7, 7), actions: r(4, 5) },
 };

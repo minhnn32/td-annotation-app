@@ -8,7 +8,7 @@ export interface Scores {
   screens: {
     /** Exists and is the right unit, out of the answered screens that could be checked. */
     precision: Ratio; cannotAccess: number; unanswered: number;
-    /** Screens that exist but have no answer to "Right unit?": they count as not correct. */
+    /** Screens that exist but have no answer to "Right unit?": not in the precision, and among the unanswered. */
     noUnit: number };
   transitions: {
     /** Correct out of correct and wrong. */
@@ -28,7 +28,9 @@ const screensOf = (g: Marked): string[] => [...new Set(g.transitions.flatMap((t)
 
 export function scoreAnnotator(g: Marked): Scores {
   const screens = screensOf(g).map((s) => g.screens[s]);
-  const judged = screens.filter((a) => a?.exists && a.exists !== 'cannot_access');
+  // the unit is asked about a screen that exists, so without it the screen is not fully answered
+  const noUnit = screens.filter((a) => a?.exists === 'yes' && !a.granularity).length;
+  const judged = screens.filter((a) => a?.exists && a.exists !== 'cannot_access' && !(a.exists === 'yes' && !a.granularity));
   const rows = g.transitions.map((_, i) => i);
   const verdicts = rows.map((i) => verdict(g, i));
   const correct = count<Verdict | undefined>(verdicts, 'correct');
@@ -38,8 +40,8 @@ export function scoreAnnotator(g: Marked): Scores {
     screens: {
       precision: { yes: judged.filter((a) => a.exists === 'yes' && a.granularity === 'correct').length, total: judged.length },
       cannotAccess: screens.filter((a) => a?.exists === 'cannot_access').length,
-      unanswered: screens.filter((a) => !a?.exists).length,
-      noUnit: screens.filter((a) => a?.exists === 'yes' && !a.granularity).length,
+      unanswered: screens.filter((a) => !a?.exists).length + noUnit,
+      noUnit,
     },
     transitions: {
       precision: { yes: correct, total: correct + wrong }, correct, wrong,

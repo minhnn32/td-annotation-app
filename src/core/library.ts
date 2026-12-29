@@ -43,13 +43,15 @@ const savedStep = ({ label, kind, role, selector, name, visibleText, url }: Step
  */
 export class Library {
   private annotator: string;
+  /** A random number made once for this data folder; it says nothing about the person or the computer. */
+  private installationId: string;
   private readonly sites: Site[];
   private readonly graphs: Graph[];
   private readonly damaged: string[];
   private planned: ImportRow[] = [];
 
   constructor(private readonly store: Store) {
-    ({ annotator: this.annotator, sites: this.sites, graphs: this.graphs, damaged: this.damaged } = store.load());
+    ({ annotator: this.annotator, installationId: this.installationId, sites: this.sites, graphs: this.graphs, damaged: this.damaged } = store.load());
   }
 
   state(): AppState {
@@ -60,19 +62,25 @@ export class Library {
   }
 
   /** The graphs to export: those named, or all that are neither removed nor skipped. */
-  toExport(fingerprints: unknown): { annotator: string; graphs: Graph[]; sites: Site[] } {
+  toExport(fingerprints: unknown): { annotator: string; installation: string; graphs: Graph[]; sites: Site[] } {
     if (fingerprints !== null && !Array.isArray(fingerprints)) throw new Error('nothing to export');
     const graphs = fingerprints === null ? this.graphs.filter((g) => !g.hidden && g.status !== 'skipped')
       : [...new Set(fingerprints)].map((f) => this.graph(f));
     if (!graphs.length) throw new Error('there are no graphs to export');
-    return { annotator: this.annotator, graphs, sites: this.sites };
+    // a name saved by an earlier version has no number yet
+    if (!this.installationId) this.saveAnnotator(this.annotator);
+    return { annotator: this.annotator, installation: this.installationId, graphs, sites: this.sites };
   }
 
   setAnnotator(name: unknown): void {
     if (!isName(name)) throw new Error('type your name');
-    const trimmed = name.trim();
-    this.store.setAnnotator(trimmed);
-    this.annotator = trimmed;
+    this.saveAnnotator(name.trim());
+  }
+
+  private saveAnnotator(name: string): void {
+    const id = this.installationId || randomUUID();
+    this.store.setAnnotator(name, id);
+    [this.annotator, this.installationId] = [name, id];
   }
 
   graph(fingerprint: unknown): Graph {

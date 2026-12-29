@@ -174,8 +174,9 @@ interface ResultsMethods {
   /** Asks for more files. */
   add(): Promise<CombineView>;
   clear(): Promise<CombineView>;
-  /** Where the CSV was saved; null when the dialog was closed. */
-  saveCsv(): Promise<string | null>;
+  /** Both give where the CSV was saved; null when the dialog was closed. */
+  saveAnswers(): Promise<string | null>;
+  saveScores(): Promise<string | null>;
 }
 
 export interface Api extends AppMethods {
@@ -215,7 +216,8 @@ export const START_STATE_CHANNELS: Record<keyof StartStateMethods, string> = {
   record: 'startStates:record', save: 'startStates:save', remove: 'startStates:remove',
 };
 export const RESULTS_CHANNELS: Record<keyof ResultsMethods, string> = {
-  export: 'results:export', get: 'results:get', add: 'results:add', clear: 'results:clear', saveCsv: 'results:saveCsv',
+  export: 'results:export', get: 'results:get', add: 'results:add', clear: 'results:clear', saveAnswers: 'results:saveAnswers',
+  saveScores: 'results:saveScores',
 };
 export const SAVE_NOW = 'app:saveNow';
 /** Sent by the website's preload: the address of a link that was clicked. */

@@ -264,3 +264,8 @@ button.record { color: var(--bad); }
 .combine-foot { display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
 .combine-foot p { margin: 0; min-width: 0; }
 .combine-foot .saved { flex: 1; }
+.summary { display: flex; align-items: center; gap: 8px; }
+.summary button { padding: 0 8px; font-size: 12px; }
+.combine section.warnings { background: var(--warn-bg); border-color: var(--warn-line); gap: 4px; }
+.combine .warnings p { margin: 0; overflow-wrap: anywhere; }
+.combine td small.problem { color: var(--bad); }

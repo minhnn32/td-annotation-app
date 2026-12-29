@@ -88,6 +88,7 @@ export function readResults(fileName: string, text: string): ReadResults {
   if (!isObject(data) || data.format !== 'td-results') return refuse('this is not a results file of this app');
   if (data.version !== 1) return refuse('it was made by another version of the app');
   if (!isName(data.annotator)) return refuse('it does not say who the annotator is');
+  if (!isName(data.installation) || data.installation.length > 100) return refuse('it does not say which installation made it');
   if (!isTime(data.exportedAt)) return refuse('it does not say when it was exported');
   if (!Array.isArray(data.graphs)) return refuse('it has no list of graphs');
 
@@ -106,5 +107,6 @@ export function readResults(fileName: string, text: string): ReadResults {
   }
   return { total: data.graphs.length, problems, file: { format: 'td-results', version: 1,
     // the same name typed on two systems can be written in two ways
-    annotator: data.annotator.trim().normalize('NFC'), exportedAt: data.exportedAt, graphs } };
+    annotator: data.annotator.trim().normalize('NFC'), installation: data.installation,
+    exportedAt: data.exportedAt, graphs } };
 }

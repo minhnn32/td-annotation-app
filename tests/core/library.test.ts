@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -268,5 +268,27 @@ describe('toExport', () => {
     expect(() => lib.toExport('all')).toThrow();
     lib.updateGraph(a, { status: 'skipped' });
     expect(() => lib.toExport(null)).toThrow('no graphs to export');
+  });
+});
+
+describe('installation id', () => {
+  const stored = () => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
+
+  it('is made once and kept when the name changes', () => {
+    open().setAnnotator('Aki');
+    const { installationId } = stored();
+    expect(installationId).toMatch(/^[0-9a-f-]{36}$/);
+    open().setAnnotator('Sato');
+    expect(stored()).toEqual({ annotator: 'Sato', installationId });
+  });
+
+  it('is made at the first export for a name saved before there was one', () => {
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ annotator: 'Aki' }));
+    const lib = open();
+    lib.importRows(lib.plan([file('a.json')]).map((row) => ask(row)));
+    const { installation } = lib.toExport(null);
+    expect(installation).toMatch(/^[0-9a-f-]{36}$/);
+    expect(stored()).toEqual({ annotator: 'Aki', installationId: installation });
+    expect(open().toExport(null).installation).toBe(installation);
   });
 });

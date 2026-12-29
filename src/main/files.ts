@@ -1,4 +1,5 @@
 // Reads and writes the files the annotator chooses. No Electron here.
+import { randomUUID } from 'node:crypto';
 import { readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { isIgnored, type ImportFile } from '../core/importPlan';
@@ -67,11 +68,12 @@ export async function readResultsFile(path: string): Promise<Pick<InputFile, 'te
   }
 }
 
-/** Writes beside the file first, so that a file already there is never left half written. */
+/** Writes beside the file first, so that a file already there is never left half written. The name beside it is
+ * random, so that it cannot be a file of the annotator's. */
 export async function writeOut(path: string, text: string): Promise<void> {
-  const tmp = `${path}.tmp`;
+  const tmp = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeFile(tmp, text);
+    await writeFile(tmp, text, { flag: 'wx' });
     await rename(tmp, path);
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => {});
