@@ -117,7 +117,7 @@ describe('suggestScreens', () => {
 describe('suggestedName', () => {
   it.each([
     ['Cart, 2 items', 'Cart'], ['Cart, empty', 'Cart'], ['Cart (2)', 'Cart'], ['Messages (3 new), 3 unread', 'Messages'], ['Cart,2', 'Cart'],
-    ['カート、2点', 'カート'], ['カート（空）', 'カート'], ['Name, address and phone', 'Name, address and phone'], ['Help (opens a window)', 'Help (opens a window)'],
+    ['カート、2点', 'カート'], ['カート（空）', 'カート'], ['カート、空', 'カート'], ['東京、空港', '東京、空港'], ['Name, address and phone', 'Name, address and phone'], ['Help (opens a window)', 'Help (opens a window)'],
     ['Close', 'Close'], ['Over 1,000 lamps', 'Over 1,000 lamps'], ['2 (empty)', ''], ['2', ''], ['', ''],
   ])('%s gives "%s"', (name, suggested) => {
     expect(suggestedName(name)).toBe(suggested);

@@ -10,7 +10,7 @@ export interface Target {
   passed: Element[];
   /** Those of them around the element: they can have a better name for it. */
   wrappers: Element[];
-  /** What is around with a pointer cursor and more to read: only its title or label can be about this click. */
+  /** What is around and can have more to read: only its title or label is surely about this click. */
   outside: Element[];
 }
 const NOTHING_AROUND = { passed: [], wrappers: [], outside: [] };
@@ -73,10 +73,11 @@ export function targetOf(path: EventTarget[]): Target | null {
   for (let n = parentOf(element); isField(element) && n && isField(n); n = parentOf(n)) element = n;
   // the label of a field stands for the field
   if (element instanceof HTMLLabelElement && element.control && isField(element.control)) element = element.control;
+  if (namesOf(element).length) return { element, kind: 'control', ...NOTHING_AROUND };
   // a button without a name inside a link that has one: the click is about the link too
-  const outer = elements.slice(elements.indexOf(found) + 1).filter((e) => e !== element && matches(e, CONTROL));
-  const passed = namesOf(element).length ? [] : outer;
-  return { element, kind: 'control', ...NOTHING_AROUND, passed };
+  const named = elements.slice(elements.indexOf(found) + 1).find((e) => e !== element && matches(e, CONTROL) && namesOf(e).length);
+  const about = named ? [named] : [];
+  return { element, kind: 'control', passed: about, wrappers: [], outside: about };
 }
 
 /** What Enter or Space on the focused element does if only the page knows about it. */

@@ -11,7 +11,7 @@ export const needsName = (step: Pick<Step, 'label'>): boolean => !/\p{L}/u.test(
 export const autoLabel = (step: Pick<Step, 'visibleText' | 'name' | 'role'>): string =>
   [step.visibleText, step.name, step.role].find((label) => !needsName({ label })) ?? 'element';
 
-const STATE = /\p{Nd}|\b(empty|none|unread|selected|checked|expanded|collapsed)\b|空|なし|未読|選択中/iu;
+const STATE = /\p{Nd}|\b(empty|none|unread|selected|checked|expanded|collapsed)\b|(?<!\p{Script=Han})空(?!\p{Script=Han})|なし|未読|選択中/iu;
 const BRACKETS = /\s*(?:\([^()]*\)|（[^（）]*）|\[[^[\]]*\])/g;
 /** Not the comma in 1,000. */
 const COMMA = /(\s*(?:(?<!\d),|,(?!\d{3}(?!\d))|[、，])\s*)/;

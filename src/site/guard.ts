@@ -10,9 +10,10 @@ const LONGEST_NAME = 40;
 /** The name to ask about; null when the click needs no question. */
 export function riskyName({ element, kind, passed, outside }: Target): string | null {
   if (kind === 'plain' || isField(element)) return null;
-  const names = [element, ...passed].flatMap((e) => [visibleText(e), ...namesOf(e)]);
+  const namesIn = (e: Element): string[] => [visibleText(e), ...namesOf(e)];
+  const isShort = (name: string): boolean => name.length <= LONGEST_NAME;
   // the text of a whole row is not about the word clicked in it, but what the row is called can be
   const called = outside.flatMap((e) => [attribute(e, 'title'), attribute(e, 'aria-label')]).filter((name) => name !== null);
-  return [...names, ...called]
-    .find((name) => RISKY.test(name) && (kind === 'control' || name.length <= LONGEST_NAME)) ?? null;
+  const own = [...namesIn(element), ...called].filter((name) => kind === 'control' || isShort(name));
+  return [...own, ...passed.flatMap(namesIn).filter(isShort)].find((name) => RISKY.test(name)) ?? null;
 }

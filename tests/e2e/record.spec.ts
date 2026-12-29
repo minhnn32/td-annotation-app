@@ -635,3 +635,17 @@ test('an icon button inside a named link is asked about by the name of the link'
   await expect(web).toHaveURL(`${site.url}/page.html`);
   await quit(app);
 });
+
+test('a control without a name is not asked about because of the text of the page around it', async ({ site }) => {
+  const { app, page, web } = await recordOn(site, `<div onclick=""><header><a href="#">Log out</a> Everything for your home and your garden</header>
+    <div onclick="" style="cursor: pointer">Red lamp. Free delivery when you pay by card this week <button id="heart"><svg width="30" height="30"></svg></button></div>
+    <table><tr onclick=""><td><input type="checkbox" id="row"></td><td>Mail from Ann: she will send the rest later this week</td></tr></table>
+    <button id="icon"><svg width="30" height="30"></svg></button>
+    <div onclick="" aria-label="Delete the red lamp and all that belongs to it"><p>A long text about the lamp that is certainly not a name</p><button id="risky"><svg width="30" height="30"></svg></button></div>
+    </div><script>window.log = ''; document.addEventListener('click', (e) => { log += ' ' + e.target.closest('[id]')?.id; });</script>`, 'no');
+  for (const id of ['heart', 'row', 'icon', 'risky']) await web.locator(`#${id}`).click();
+  // what the nearest one is called counts, however long that and its text are
+  expect(await web.evaluate('log')).toBe(' heart row icon');
+  await expect(bar(page).getByRole('listitem')).toHaveCount(3);
+  await quit(app);
+});
