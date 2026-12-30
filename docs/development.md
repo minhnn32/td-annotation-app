@@ -80,8 +80,16 @@ lost `sites.json` is made again. `window.json` is only the place of the window.
 
 1. Set `version` in `package.json`, then `npm install` to update the lock file. Update the version in the user guide.
 2. `npm run release`.
-3. Commit and tag.
-4. Give annotators the zip from `dist/` and [user-guide.md](user-guide.md) with its `images/` folder.
+3. Commit, tag `v<version>` and push both: `git push origin main v<version>`.
+4. **Create a GitHub release for the tag and attach the zip**, so annotators can download it:
+   `gh release create v<version> dist/td-annotation-app-<version>-win-x64.zip --title "TD Annotation <version>" --notes "<what changed>"`
+   (or on GitHub: **Releases**, **Draft a new release**, choose the tag, drop the zip in).
+   The zip is not in git, so without this step nobody can download the new version.
+5. Download the zip from the release once and check that it is the same file as in `dist/`.
+6. Give annotators the link to the [latest release](https://github.com/minhnn32/td-annotation-app/releases/latest) and to
+   [user-guide.md](user-guide.md).
+
+Every version change gets its own release. Do not replace the zip of a released version: raise the version instead.
 
 About the package:
 
